@@ -745,6 +745,7 @@ const EmployeeManagement = () => {
                         <EmployeeTable
                             employees={employees}
                             organizations={organizations}
+                            isSuperAdmin={isSuperAdmin}
                             selectedIds={selectedIds}
                             sortBy={sortBy}
                             sortOrder={sortOrder}

@@ -15,6 +15,7 @@ import { SortButton } from "@/components/ui/sort-button";
 interface EmployeeTableProps {
     employees: Employee[];
     organizations: Organization[];
+    isSuperAdmin: boolean;
     selectedIds: string[];
     sortBy: EmployeeSortField;
     sortOrder: "asc" | "desc";
@@ -32,6 +33,7 @@ interface EmployeeTableProps {
 const EmployeeTable = ({
     employees,
     organizations,
+    isSuperAdmin,
     selectedIds,
     sortBy,
     sortOrder,
@@ -129,9 +131,11 @@ const EmployeeTable = ({
                             </SortButton>
                         </th>
 
-                        <th scope="col" className="px-5 py-4">
-                            Organization
-                        </th>
+                        {isSuperAdmin && (
+                            <th scope="col" className="px-5 py-4">
+                                Organization
+                            </th>
+                        )}
 
                         <th
                             scope="col"
@@ -263,11 +267,13 @@ const EmployeeTable = ({
                                     </div>
                                 </th>
 
-                                <td className="px-5 py-4 text-sm text-slate-600">
-                                    {organizationNames.get(
-                                        employee.organizationId
-                                    ) ?? "—"}
-                                </td>
+                                {isSuperAdmin && (
+                                    <td className="px-5 py-4 text-sm text-slate-600">
+                                        {organizationNames.get(
+                                            employee.organizationId
+                                        ) ?? "—"}
+                                    </td>
+                                )}
 
                                 <td className="px-5 py-4 text-sm text-slate-600">
                                     {employee.email}
