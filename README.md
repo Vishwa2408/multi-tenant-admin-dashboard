@@ -405,8 +405,6 @@ Automated test setup and execution are part of the remaining project verificatio
 
 ## 14. Submission Details
 
-- Repository **URL**: To be added.
-- Deployed application **URL**: To be added, if available.
-- Demo video **URL**: To be added.
+- Repository **URL**: https://github.com/Vishwa2408/multi-tenant-admin-dashboard
 
 **Temporary Demo Login Access:** For demonstration convenience, the login page includes a dropdown containing the available demo accounts. Select an account from the dropdown to automatically fill in the login form, instead of manually copying and pasting the demo credentials. This is a temporary demo-access feature and does not replace the application's authentication or authorization checks.
