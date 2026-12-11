@@ -110,8 +110,15 @@ const EmployeeManagement = () => {
     const pathname = usePathname();
     const searchParams = useSearchParams();
 
-    const { user } = useAuthStore();
+    const user = useAuthStore((state) => state.user);
 
+    const activeOrganizationId = useAuthStore(
+        (state) => state.activeOrganizationId
+    );
+
+    const setActiveOrganization = useAuthStore(
+        (state) => state.setActiveOrganization
+    );
     const isSuperAdmin = user?.role === "SUPER_ADMIN";
 
     const canManageEmployees =
@@ -147,12 +154,16 @@ const EmployeeManagement = () => {
         () => getStatusFromParams(searchParams.get("status"))
     );
 
-    const [organizationId, setOrganizationId] = useState(
-        () =>
-            isSuperAdmin
-                ? searchParams.get("organizationId") ?? ""
-                : ""
-    );
+    // const [organizationId, setOrganizationId] = useState(
+    //     () =>
+    //         isSuperAdmin
+    //             ? searchParams.get("organizationId") ?? ""
+    //             : ""
+    // );
+
+    const organizationId = isSuperAdmin
+        ? activeOrganizationId ?? ""
+        : "";
 
     const [sortBy, setSortBy] = useState<EmployeeSortField>(
         () => getSortFieldFromParams(searchParams.get("sortBy"))
@@ -247,18 +258,18 @@ const EmployeeManagement = () => {
         setRole(getRoleFromParams(params.get("role")));
         setStatus(getStatusFromParams(params.get("status")));
 
-        setOrganizationId(
-            isSuperAdmin
-                ? params.get("organizationId") ?? ""
-                : ""
-        );
+        if (isSuperAdmin) {
+            setActiveOrganization(
+                params.get("organizationId") || null
+            );
+        }
 
         setSortBy(getSortFieldFromParams(params.get("sortBy")));
 
         setSortOrder(
             params.get("sortOrder") === "asc" ? "asc" : "desc"
         );
-    }, [searchParams, isSuperAdmin]);
+    }, [searchParams, isSuperAdmin, setActiveOrganization]);
 
     // Query parameters for the employee API.
     const queryParams: EmployeeListParams = useMemo(
@@ -394,8 +405,13 @@ const EmployeeManagement = () => {
     const handleOrganizationChange = (value: string) => {
         if (!isSuperAdmin) return;
 
-        setOrganizationId(value);
+        setActiveOrganization(value || null);
         setPage(1);
+
+        setSelection({
+            key: "",
+            ids: [],
+        });
     };
 
     const handleSort = (field: EmployeeSortField) => {
@@ -417,7 +433,6 @@ const EmployeeManagement = () => {
         setDepartment("");
         setRole("");
         setStatus("");
-        setOrganizationId("");
         setSortBy("createdAt");
         setSortOrder("desc");
         setPage(1);
@@ -426,6 +441,10 @@ const EmployeeManagement = () => {
             key: selectionKey,
             ids: [],
         });
+
+        if (isSuperAdmin) {
+            setActiveOrganization(null);
+        }
     };
 
     // Employee selection.

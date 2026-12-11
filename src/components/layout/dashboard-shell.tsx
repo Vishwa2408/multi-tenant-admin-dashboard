@@ -18,6 +18,7 @@ import {
 import { useAuthStore } from "@/store/auth-store";
 import type { AuthUser } from "@/types/auth";
 import { logoutUser } from "@/lib/auth/auth-client";
+import { useOrganizations } from "@/features/organizations/services/hooks/organization-queries";
 
 interface DashboardShellProps {
     children: React.ReactNode;
@@ -28,11 +29,26 @@ const DashboardShell = ({
     children,
     user,
 }: DashboardShellProps) => {
+    console.log("user", user);
+
     const pathname = usePathname();
     const router = useRouter();
 
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+    const activeOrganizationId = useAuthStore(
+        (state) => state.activeOrganizationId
+    );
+
+    const setActiveOrganization = useAuthStore(
+        (state) => state.setActiveOrganization
+    );
+
+    const { data: organizations = [], isLoading: isOrganizationsLoading } =
+        useOrganizations(
+            user.role === "SUPER_ADMIN" ? user.id : undefined
+        );
 
     const clearAuth = useAuthStore((state) => state.clearAuth);
 
@@ -158,7 +174,7 @@ const DashboardShell = ({
                 </nav>
             </div>
 
-            <div className="border-t border-slate-800 p-4">
+            {/* <div className="border-t border-slate-800 p-4">
                 <div className="mb-3 flex items-center gap-3">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-sm font-semibold text-indigo-300">
                         {user.name.charAt(0).toUpperCase()}
@@ -169,7 +185,7 @@ const DashboardShell = ({
                             {user.name}
                         </p>
                         <p className="truncate text-xs text-slate-400">
-                            {user.role.replaceAll("_", " ")}
+                            {user.email}
                         </p>
                     </div>
                 </div>
@@ -183,7 +199,43 @@ const DashboardShell = ({
                     <LogOut className="h-4 w-4" />
                     {isLoggingOut ? "Signing out..." : "Sign out"}
                 </button>
+            </div> */}
+
+
+            <div className="border-t border-slate-800/80 p-4">
+                {/* User Profile */}
+                <div className="mb-3 flex items-center gap-3 rounded-xl border border-slate-700/70 bg-slate-800/60 p-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-sm font-bold text-white shadow-md shadow-indigo-950/30">
+                        {user.name.charAt(0).toUpperCase()}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-white">
+                            {user.name}
+                        </p>
+
+                        <p className="mt-0.5 truncate text-xs text-slate-400">
+                            {user.email}
+                        </p>
+                    </div>
+                </div>
+
+                {/* Sign Out */}
+                <button
+                    type="button"
+                    onClick={handleLogout}
+                    disabled={isLoggingOut}
+                    className="group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-slate-300 transition-all duration-200 hover:bg-red-500/10 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    <span className="flex items-center gap-3">
+                        <LogOut className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+                        {isLoggingOut ? "Signing out..." : "Sign out"}
+                    </span>
+
+                    <ChevronRight className="h-4 w-4 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:text-red-400" />
+                </button>
             </div>
+
         </>
     );
 
@@ -223,46 +275,91 @@ const DashboardShell = ({
             </aside>
 
             <div className="lg:pl-64">
-                <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
-                    <div className="flex items-center gap-3">
+
+                <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 shadow-sm backdrop-blur-md sm:px-6 lg:px-8">
+                    <div className="flex min-w-0 items-center gap-3">
                         <button
                             type="button"
                             onClick={() => setIsMobileMenuOpen(true)}
                             aria-label="Open navigation"
-                            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+                            className="rounded-xl border border-slate-200 p-2 text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 lg:hidden"
                         >
                             <Menu className="h-5 w-5" />
                         </button>
 
-                        <div>
-                            <p className="text-sm font-semibold text-slate-800">
-                                {navigationItems.find(
-                                    (item) =>
-                                        item.href === pathname ||
-                                        pathname.startsWith(`${item.href}/`)
-                                )?.label ?? "Workspace"}
-                            </p>
-                            <p className="hidden text-xs text-slate-500 sm:block">
-                                MultiTenant Admin Console
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <h1 className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+                                    {navigationItems.find(
+                                        (item) =>
+                                            item.href === pathname ||
+                                            pathname.startsWith(`${item.href}/`)
+                                    )?.label ?? "Workspace"}
+                                </h1>
+
+                                <ChevronRight className="hidden h-4 w-4 text-slate-300 sm:block" />
+
+                                <span className="hidden text-sm text-slate-400 sm:block">
+                                    MultiTenant
+                                </span>
+                            </div>
+
+                            <p className="mt-0.5 hidden text-xs text-slate-500 sm:block">
+                                Manage your workspace and team activity
                             </p>
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
-                        <div className="hidden text-right sm:block">
-                            <p className="text-sm font-medium text-slate-800">
-                                {user.name}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                                {user.email}
-                            </p>
-                        </div>
+                    <div className="flex shrink-0 items-center gap-3 sm:gap-4">
+                        {user.role === "SUPER_ADMIN" && (
+                            <div className="hidden items-center gap-2 sm:flex">
+                                <Building2 className="h-4 w-4 text-slate-500" />
 
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700">
-                            {user.name.charAt(0).toUpperCase()}
+                                <select
+                                    value={activeOrganizationId ?? ""}
+                                    onChange={(event) =>
+                                        setActiveOrganization(
+                                            event.target.value || null
+                                        )
+                                    }
+                                    disabled={isOrganizationsLoading}
+                                    aria-label="Switch active organization"
+                                    className="max-w-[220px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 disabled:cursor-wait disabled:opacity-60"
+                                >
+                                    <option value="">All Organizations</option>
+
+                                    {organizations.map((organization) => (
+                                        <option
+                                            key={organization.id}
+                                            value={organization.id}
+                                        >
+                                            {organization.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="hidden h-8 w-px bg-slate-200 sm:block" />
+
+                        <div className="flex items-center gap-3">
+                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50 text-sm font-bold text-indigo-700 ring-2 ring-indigo-100">
+                                {user.name.charAt(0).toUpperCase()}
+                            </div>
+
+                            <div className="hidden min-w-0 sm:block">
+                                <p className="max-w-[160px] truncate text-sm font-semibold text-slate-800">
+                                    {user.name}
+                                </p>
+
+                                <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                                    {user.role.replaceAll("_", " ")}
+                                </p>
+                            </div>
                         </div>
                     </div>
                 </header>
+
 
                 <main className="min-h-[calc(100vh-4rem)] p-4 sm:p-6 lg:p-8">
                     {children}
