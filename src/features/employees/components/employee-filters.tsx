@@ -1,4 +1,3 @@
-
 "use client";
 
 import type {
@@ -17,7 +16,6 @@ interface EmployeeFiltersProps {
     role: EmployeeRole | "";
     status: EmployeeStatus | "";
     organizationId: string;
-
     organizations: OrganizationOption[];
 
     onSearchChange: (value: string) => void;
@@ -56,11 +54,18 @@ export const EmployeeFilters = ({
     onStatusChange,
     onOrganizationChange,
 }: EmployeeFiltersProps) => {
+    const showOrganizationFilter = organizations.length > 0;
+
     return (
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <div
+                className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${showOrganizationFilter
+                    ? "xl:grid-cols-5"
+                    : "xl:grid-cols-4"
+                    }`}
+            >
                 {/* Search */}
-                <div className="xl:col-span-1">
+                <div>
                     <label
                         htmlFor="employee-search"
                         className="mb-1.5 block text-xs font-semibold text-slate-500"
@@ -120,12 +125,16 @@ export const EmployeeFilters = ({
                         id="employee-role"
                         value={role}
                         onChange={(event) =>
-                            onRoleChange(event.target.value as EmployeeRole | "")
+                            onRoleChange(
+                                event.target.value as EmployeeRole | ""
+                            )
                         }
                         className={inputClassName}
                     >
                         <option value="">All roles</option>
-                        <option value="ORG_ADMIN">Organization Admin</option>
+                        <option value="ORG_ADMIN">
+                            Organization Admin
+                        </option>
                         <option value="VIEWER">Viewer</option>
                     </select>
                 </div>
@@ -143,7 +152,9 @@ export const EmployeeFilters = ({
                         id="employee-status"
                         value={status}
                         onChange={(event) =>
-                            onStatusChange(event.target.value as EmployeeStatus | "")
+                            onStatusChange(
+                                event.target.value as EmployeeStatus | ""
+                            )
                         }
                         className={inputClassName}
                     >
@@ -154,35 +165,37 @@ export const EmployeeFilters = ({
                     </select>
                 </div>
 
-                {/* Organization */}
-                <div>
-                    <label
-                        htmlFor="employee-organization"
-                        className="mb-1.5 block text-xs font-semibold text-slate-500"
-                    >
-                        Organization
-                    </label>
+                {/* Organization - Super Admin only */}
+                {showOrganizationFilter && (
+                    <div>
+                        <label
+                            htmlFor="employee-organization"
+                            className="mb-1.5 block text-xs font-semibold text-slate-500"
+                        >
+                            Organization
+                        </label>
 
-                    <select
-                        id="employee-organization"
-                        value={organizationId}
-                        onChange={(event) =>
-                            onOrganizationChange(event.target.value)
-                        }
-                        className={inputClassName}
-                    >
-                        <option value="">All organizations</option>
+                        <select
+                            id="employee-organization"
+                            value={organizationId}
+                            onChange={(event) =>
+                                onOrganizationChange(event.target.value)
+                            }
+                            className={inputClassName}
+                        >
+                            <option value="">All organizations</option>
 
-                        {organizations.map((organization) => (
-                            <option
-                                key={organization.id}
-                                value={organization.id}
-                            >
-                                {organization.name}
-                            </option>
-                        ))}
-                    </select>
-                </div>
+                            {organizations.map((organization) => (
+                                <option
+                                    key={organization.id}
+                                    value={organization.id}
+                                >
+                                    {organization.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
             </div>
         </div>
     );

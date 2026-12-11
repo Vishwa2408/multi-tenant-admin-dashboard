@@ -3,6 +3,7 @@ import "server-only";
 import type { Employee } from "@/types/employee";
 import type { AuthUser } from "@/types/auth";
 import type { Organization } from "@/types/organization";
+import type { ImportJob } from "@/features/imports/types/import";
 
 import { organizations as organizationSeed, users as userSeed } from "./seed";
 import { generateEmployees } from "./employee-generator";
@@ -11,6 +12,7 @@ interface MockDatabase {
     organizations: Organization[];
     users: AuthUser[];
     employees: Employee[];
+    imports: Map<string, ImportJob>;
 }
 
 const createDatabase = (): MockDatabase => {
@@ -32,6 +34,7 @@ const createDatabase = (): MockDatabase => {
         organizations: [...organizations],
         users: [...userSeed],
         employees,
+        imports: new Map<string, ImportJob>(),
     };
 };
 
@@ -43,6 +46,15 @@ declare global {
 export const getDatabase = (): MockDatabase => {
     if (!globalThis.multiTenantMockDatabase) {
         globalThis.multiTenantMockDatabase = createDatabase();
+    }
+
+    // Keep compatibility if the global database was initialized
+    // before the imports feature was added.
+    if (!globalThis.multiTenantMockDatabase.imports) {
+        globalThis.multiTenantMockDatabase.imports = new Map<
+            string,
+            ImportJob
+        >();
     }
 
     return globalThis.multiTenantMockDatabase;

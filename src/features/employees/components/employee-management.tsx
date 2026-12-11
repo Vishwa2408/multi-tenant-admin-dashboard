@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState, useRef } from "react";
-import Link from "next/link";
 import {
     usePathname,
     useRouter,
@@ -22,8 +21,6 @@ import {
     useDeleteEmployee,
 } from "@/features/employees/hooks/employee-queries";
 
-import { useAuthStore } from "@/store/auth-store";
-
 import type {
     Employee,
     EmployeeListParams,
@@ -31,16 +28,20 @@ import type {
     EmployeeSortField,
     EmployeeStatus,
 } from "@/types/employee";
+
 import type { Organization } from "@/types/organization";
 
+import { useOrganizations } from "@/features/organizations/services/hooks/organization-queries";
+import { useAuthStore } from "@/store/auth-store";
+
+import EmployeeTable from "./employee-table";
+import EmployeeForm from "./employee-form";
 import { EmployeeStats } from "./employee-stats";
 import { EmployeeFilters } from "./employee-filters";
-import EmployeeTable from "./employee-table";
 
 import { Pagination } from "@/components/common/pagination";
 import { TableSkeleton } from "@/components/common/table-skeleton";
 import { EmptyState } from "@/components/common/empty-state";
-import { useOrganizations } from "@/features/organizations/services/hooks/organization-queries";
 
 const PAGE_SIZE = 10;
 const DEBOUNCE_DELAY = 400;
@@ -68,72 +69,70 @@ const EMPLOYEE_STATUSES: EmployeeStatus[] = [
     "ON_LEAVE",
 ];
 
-const getValidPage = (value: string | null): number => {
-    const page = Number(value);
-
-    return Number.isInteger(page) && page > 0 ? page : 1;
+const isValidRole = (
+    value: string | null
+): value is EmployeeRole => {
+    return EMPLOYEE_ROLES.includes(value as EmployeeRole);
 };
 
-const getValidRole = (
+const isValidStatus = (
+    value: string | null
+): value is EmployeeStatus => {
+    return EMPLOYEE_STATUSES.includes(value as EmployeeStatus);
+};
+
+const isValidSortField = (
+    value: string | null
+): value is EmployeeSortField => {
+    return SORT_FIELDS.includes(value as EmployeeSortField);
+};
+
+const getRoleFromParams = (
     value: string | null
 ): EmployeeRole | "" => {
-    return EMPLOYEE_ROLES.includes(value as EmployeeRole)
-        ? (value as EmployeeRole)
-        : "";
+    return isValidRole(value) ? value : "";
 };
 
-const getValidStatus = (
+const getStatusFromParams = (
     value: string | null
 ): EmployeeStatus | "" => {
-    return EMPLOYEE_STATUSES.includes(value as EmployeeStatus)
-        ? (value as EmployeeStatus)
-        : "";
+    return isValidStatus(value) ? value : "";
 };
 
-const getValidSortField = (
+const getSortFieldFromParams = (
     value: string | null
 ): EmployeeSortField => {
-    return SORT_FIELDS.includes(value as EmployeeSortField)
-        ? (value as EmployeeSortField)
-        : "createdAt";
-};
-
-const getValidSortOrder = (
-    value: string | null
-): "asc" | "desc" => {
-    return value === "asc" ? "asc" : "desc";
+    return isValidSortField(value) ? value : "createdAt";
 };
 
 const EmployeeManagement = () => {
-    // Navigation.
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
 
-    // Authentication and permissions.
-    const user = useAuthStore((state) => state.user);
-
-    // Track the last URL query that was synchronized.
-    const lastUrlQueryRef = useRef(searchParams.toString());
-
-    // Prevent state-to-URL synchronization while applying browser navigation.
-    const isApplyingUrlRef = useRef(false);
+    const { user } = useAuthStore();
 
     const isSuperAdmin = user?.role === "SUPER_ADMIN";
 
     const canManageEmployees =
-        user?.role === "SUPER_ADMIN" ||
-        user?.role === "ORG_ADMIN";
+        isSuperAdmin || user?.role === "ORG_ADMIN";
 
-    // Initial URL values.
-    const initialSearch = searchParams.get("search") ?? "";
+    // URL-based filters and pagination.
+    const pageParam = Number(searchParams.get("page"));
 
-    // Search and filter state.
-    const [searchInput, setSearchInput] = useState(initialSearch);
-    const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
+    const initialPage =
+        Number.isInteger(pageParam) && pageParam > 0
+            ? pageParam
+            : 1;
 
-    const [page, setPage] = useState(
-        getValidPage(searchParams.get("page"))
+    const [page, setPage] = useState(initialPage);
+
+    const [searchInput, setSearchInput] = useState(
+        searchParams.get("search") ?? ""
+    );
+
+    const [debouncedSearch, setDebouncedSearch] = useState(
+        searchParams.get("search") ?? ""
     );
 
     const [department, setDepartment] = useState(
@@ -141,32 +140,106 @@ const EmployeeManagement = () => {
     );
 
     const [role, setRole] = useState<EmployeeRole | "">(
-        getValidRole(searchParams.get("role"))
+        () => getRoleFromParams(searchParams.get("role"))
     );
 
     const [status, setStatus] = useState<EmployeeStatus | "">(
-        getValidStatus(searchParams.get("status"))
+        () => getStatusFromParams(searchParams.get("status"))
     );
 
     const [organizationId, setOrganizationId] = useState(
-        searchParams.get("organizationId") ?? ""
+        () =>
+            isSuperAdmin
+                ? searchParams.get("organizationId") ?? ""
+                : ""
     );
 
-    // Sorting state.
     const [sortBy, setSortBy] = useState<EmployeeSortField>(
-        getValidSortField(searchParams.get("sortBy"))
+        () => getSortFieldFromParams(searchParams.get("sortBy"))
     );
 
     const [sortOrder, setSortOrder] = useState<"asc" | "desc">(
-        getValidSortOrder(searchParams.get("sortOrder"))
+        searchParams.get("sortOrder") === "asc" ? "asc" : "desc"
     );
 
-    // Table selection and feedback.
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [actionMessage, setActionMessage] = useState("");
 
-    // Build employee API parameters.
-    const queryParams = useMemo<EmployeeListParams>(
+    const [isFormOpen, setIsFormOpen] = useState(false);
+
+    const [editingEmployee, setEditingEmployee] =
+        useState<Employee | null>(null);
+
+    const previousSearchRef = useRef(searchParams.toString());
+
+    // Fetch organizations only for Super Admin.
+    const {
+        data: organizations = [],
+    } = useOrganizations(
+        isSuperAdmin ? user?.id : undefined
+    );
+
+    const organizationOptions = useMemo(
+        () =>
+            organizations.map((organization: Organization) => ({
+                id: organization.id,
+                name: organization.name,
+            })),
+        [organizations]
+    );
+
+    // Debounce search input.
+    useEffect(() => {
+        const timeout = setTimeout(() => {
+            setDebouncedSearch(searchInput.trim());
+            setPage(1);
+        }, DEBOUNCE_DELAY);
+
+        return () => clearTimeout(timeout);
+    }, [searchInput]);
+
+    // Keep local state synchronized with browser navigation.
+    useEffect(() => {
+        const currentParams = searchParams.toString();
+
+        if (previousSearchRef.current === currentParams) {
+            return;
+        }
+
+        previousSearchRef.current = currentParams;
+
+        const params = new URLSearchParams(currentParams);
+        const nextPage = Number(params.get("page"));
+
+        setPage(
+            Number.isInteger(nextPage) && nextPage > 0
+                ? nextPage
+                : 1
+        );
+
+        setSearchInput(params.get("search") ?? "");
+        setDebouncedSearch(params.get("search") ?? "");
+        setDepartment(params.get("department") ?? "");
+        setRole(getRoleFromParams(params.get("role")));
+        setStatus(getStatusFromParams(params.get("status")));
+
+        setOrganizationId(
+            isSuperAdmin
+                ? params.get("organizationId") ?? ""
+                : ""
+        );
+
+        setSortBy(getSortFieldFromParams(params.get("sortBy")));
+
+        setSortOrder(
+            params.get("sortOrder") === "asc" ? "asc" : "desc"
+        );
+
+        setSelectedIds([]);
+    }, [searchParams, isSuperAdmin]);
+
+    // Query parameters for the employee API.
+    const queryParams: EmployeeListParams = useMemo(
         () => ({
             page,
             limit: PAGE_SIZE,
@@ -174,7 +247,13 @@ const EmployeeManagement = () => {
             department: department || undefined,
             role: role || undefined,
             status: status || undefined,
-            organizationId: organizationId || undefined,
+
+            // Organization filtering is available only to Super Admin.
+            organizationId:
+                isSuperAdmin && organizationId
+                    ? organizationId
+                    : undefined,
+
             sortBy,
             sortOrder,
         }),
@@ -187,91 +266,30 @@ const EmployeeManagement = () => {
             organizationId,
             sortBy,
             sortOrder,
+            isSuperAdmin,
         ]
     );
 
-    // Fetch employee data.
     const {
-        data,
+        data: employeesData,
         isLoading,
         isFetching,
         isError,
-        isPlaceholderData,
         error,
         refetch,
-    } = useEmployees(queryParams, Boolean(user));
+    } = useEmployees(queryParams);
 
-    // Fetch organizations for the Super Admin filter.
-    const { data: organizations = [] } = useOrganizations(
-        isSuperAdmin ? user?.id : undefined
-    );
-
-    // Employee mutations.
-    const bulkDeleteMutation = useBulkDeleteEmployees();
     const deleteMutation = useDeleteEmployee();
+    const bulkDeleteMutation = useBulkDeleteEmployees();
 
-    // Derived employee data.
-    const employees = data?.data ?? [];
-    const pagination = data?.pagination;
+    const employees = employeesData?.data ?? [];
+    const pagination = employeesData?.pagination;
 
-    const totalPages = pagination?.totalPages ?? 0;
     const totalEmployees = pagination?.total ?? 0;
+    const totalPages = pagination?.totalPages ?? 1;
 
-    // Explicitly type the organization options passed to EmployeeFilters.
-    const organizationOptions = useMemo<
-        Array<Pick<Organization, "id" | "name">>
-    >(
-        () =>
-            organizations.map((organization: Organization) => ({
-                id: organization.id,
-                name: organization.name,
-            })),
-        [organizations]
-    );
-
-    // Debounce search input.
+    // Synchronize filters with the URL.
     useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebouncedSearch(searchInput.trim());
-        }, DEBOUNCE_DELAY);
-
-        return () => clearTimeout(timer);
-    }, [searchInput]);
-
-    // Synchronize state when browser Back/Forward changes the URL.
-    useEffect(() => {
-        const currentQuery = searchParams.toString();
-
-        // No new URL navigation to synchronize.
-        if (currentQuery === lastUrlQueryRef.current) {
-            return;
-        }
-
-        lastUrlQueryRef.current = currentQuery;
-        isApplyingUrlRef.current = true;
-
-        const urlSearch = searchParams.get("search") ?? "";
-
-        setSearchInput(urlSearch);
-        setDebouncedSearch(urlSearch);
-
-        setPage(getValidPage(searchParams.get("page")));
-        setDepartment(searchParams.get("department") ?? "");
-        setRole(getValidRole(searchParams.get("role")));
-        setStatus(getValidStatus(searchParams.get("status")));
-        setOrganizationId(searchParams.get("organizationId") ?? "");
-        setSortBy(getValidSortField(searchParams.get("sortBy")));
-        setSortOrder(getValidSortOrder(searchParams.get("sortOrder")));
-    }, [searchParams]);
-
-    // Keep filters and pagination reflected in the URL.
-    useEffect(() => {
-        // Don't write old state back while applying browser navigation.
-        if (isApplyingUrlRef.current) {
-            isApplyingUrlRef.current = false;
-            return;
-        }
-
         const params = new URLSearchParams();
 
         if (page > 1) {
@@ -294,29 +312,29 @@ const EmployeeManagement = () => {
             params.set("status", status);
         }
 
-        if (organizationId && isSuperAdmin) {
+        if (isSuperAdmin && organizationId) {
             params.set("organizationId", organizationId);
         }
 
-        params.set("sortBy", sortBy);
-        params.set("sortOrder", sortOrder);
+        if (sortBy !== "createdAt") {
+            params.set("sortBy", sortBy);
+        }
+
+        if (sortOrder !== "desc") {
+            params.set("sortOrder", sortOrder);
+        }
 
         const nextQuery = params.toString();
         const currentQuery = searchParams.toString();
 
-        if (nextQuery === currentQuery) {
-            return;
+        if (nextQuery !== currentQuery) {
+            previousSearchRef.current = nextQuery;
+
+            router.replace(
+                nextQuery ? `${pathname}?${nextQuery}` : pathname,
+                { scroll: false }
+            );
         }
-
-        // Update the reference before navigation to prevent synchronization loops.
-        lastUrlQueryRef.current = nextQuery;
-
-        const nextUrl = nextQuery
-            ? `${pathname}?${nextQuery}`
-            : pathname;
-
-        // Push creates a browser history entry for Back/Forward navigation.
-        router.push(nextUrl, { scroll: false });
     }, [
         page,
         debouncedSearch,
@@ -332,7 +350,7 @@ const EmployeeManagement = () => {
         searchParams,
     ]);
 
-    // Clear selection when the displayed result set changes.
+    // Clear selection when the displayed records change.
     useEffect(() => {
         setSelectedIds([]);
     }, [
@@ -346,53 +364,36 @@ const EmployeeManagement = () => {
         sortOrder,
     ]);
 
-    // Correct the page if deletion makes the current page invalid.
-    useEffect(() => {
-        if (!data || isPlaceholderData) {
-            return;
-        }
-
-        if (totalPages === 0 && page > 1) {
-            setPage(1);
-            return;
-        }
-
-        if (totalPages > 0 && page > totalPages) {
-            setPage(totalPages);
-        }
-    }, [data, isPlaceholderData, page, totalPages]);
-
-    // Select or deselect all employees on the current page.
-    const handleSelectAll = (checked: boolean) => {
-        if (checked) {
-            setSelectedIds(employees.map((employee) => employee.id));
-            return;
-        }
-
-        setSelectedIds([]);
+    const handleSearchChange = (value: string) => {
+        setSearchInput(value);
     };
 
-    // Select or deselect an individual employee.
-    const handleSelectEmployee = (
-        employeeId: string,
-        checked: boolean
-    ) => {
-        setSelectedIds((current) => {
-            if (checked) {
-                return current.includes(employeeId)
-                    ? current
-                    : [...current, employeeId];
-            }
-
-            return current.filter((id) => id !== employeeId);
-        });
+    const handleDepartmentChange = (value: string) => {
+        setDepartment(value);
+        setPage(1);
     };
 
-    // Handle table sorting.
+    const handleRoleChange = (value: EmployeeRole | "") => {
+        setRole(value);
+        setPage(1);
+    };
+
+    const handleStatusChange = (value: EmployeeStatus | "") => {
+        setStatus(value);
+        setPage(1);
+    };
+
+    const handleOrganizationChange = (value: string) => {
+        if (!isSuperAdmin) return;
+
+        setOrganizationId(value);
+        setPage(1);
+    };
+
     const handleSort = (field: EmployeeSortField) => {
         if (sortBy === field) {
-            setSortOrder((previous) =>
-                previous === "asc" ? "desc" : "asc"
+            setSortOrder((current) =>
+                current === "asc" ? "desc" : "asc"
             );
         } else {
             setSortBy(field);
@@ -402,122 +403,170 @@ const EmployeeManagement = () => {
         setPage(1);
     };
 
-    // Delete selected employees.
-    const handleBulkDelete = async () => {
-        if (
-            selectedIds.length === 0 ||
-            bulkDeleteMutation.isPending
-        ) {
-            return;
-        }
-
-        const confirmed = window.confirm(
-            `Delete ${selectedIds.length} selected employee(s)? This action cannot be undone.`
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
-        try {
-            const result =
-                await bulkDeleteMutation.mutateAsync(selectedIds);
-
-            setSelectedIds([]);
-
-            setActionMessage(
-                `${result.deletedCount} employee(s) deleted successfully.`
-            );
-        } catch (error) {
-            setActionMessage(
-                error instanceof Error
-                    ? error.message
-                    : "Unable to delete selected employees."
-            );
-        }
-    };
-
-    // Delete an individual employee.
-    const handleDelete = async (employee: Employee) => {
-        if (deleteMutation.isPending) {
-            return;
-        }
-
-        const confirmed = window.confirm(
-            `Delete ${employee.firstName} ${employee.lastName}?`
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
-        try {
-            await deleteMutation.mutateAsync(employee.id);
-
-            setActionMessage("Employee deleted successfully.");
-
-            setSelectedIds((previous) =>
-                previous.filter((id) => id !== employee.id)
-            );
-        } catch (error) {
-            setActionMessage(
-                error instanceof Error
-                    ? error.message
-                    : "Unable to delete employee."
-            );
-        }
-    };
-
-    // Navigate to employee edit page.
-    const handleEdit = (employee: Employee) => {
-        router.push(`/employees/${employee.id}/edit`);
-    };
-
-    // Clear all filters.
-    const clearFilters = () => {
+    const handleResetFilters = () => {
         setSearchInput("");
         setDebouncedSearch("");
         setDepartment("");
         setRole("");
         setStatus("");
         setOrganizationId("");
+        setSortBy("createdAt");
+        setSortOrder("desc");
+        setPage(1);
+        setSelectedIds([]);
+    };
+
+    // Employee selection.
+    const handleSelectEmployee = (employeeId: string) => {
+        setSelectedIds((current) =>
+            current.includes(employeeId)
+                ? current.filter((id) => id !== employeeId)
+                : [...current, employeeId]
+        );
+    };
+
+    const handleSelectAll = (checked: boolean) => {
+        setSelectedIds(
+            checked
+                ? employees.map((employee) => employee.id)
+                : []
+        );
+    };
+
+    // Employee form modal.
+    const handleAddEmployee = () => {
+        setEditingEmployee(null);
+        setIsFormOpen(true);
+    };
+
+    const handleEdit = (employee: Employee) => {
+        setEditingEmployee(employee);
+        setIsFormOpen(true);
+    };
+
+    const handleCloseForm = () => {
+        setIsFormOpen(false);
+        setEditingEmployee(null);
+    };
+
+    const handleFormSuccess = (employee: Employee) => {
+        const wasEditing = Boolean(editingEmployee);
+
+        setIsFormOpen(false);
+        setEditingEmployee(null);
+
+        setActionMessage(
+            wasEditing
+                ? `${employee.firstName} ${employee.lastName} updated successfully.`
+                : `${employee.firstName} ${employee.lastName} created successfully.`
+        );
+
+        setSelectedIds([]);
         setPage(1);
     };
 
-    // Determine whether any filters are active.
-    const hasFilters =
-        Boolean(searchInput.trim()) ||
-        Boolean(department) ||
-        Boolean(role) ||
-        Boolean(status) ||
-        Boolean(organizationId);
+    // Delete one employee.
+    const handleDelete = async (employee: Employee) => {
+        const confirmed = window.confirm(
+            `Are you sure you want to delete ${employee.firstName} ${employee.lastName}?`
+        );
+
+        if (!confirmed) return;
+
+        setActionMessage("");
+
+        try {
+            await deleteMutation.mutateAsync(employee.id);
+
+            setActionMessage(
+                `${employee.firstName} ${employee.lastName} deleted successfully.`
+            );
+
+            setSelectedIds([]);
+
+            if (employees.length === 1 && page > 1) {
+                setPage((current) => current - 1);
+            }
+        } catch {
+            setActionMessage(
+                "Unable to delete employee. Please try again."
+            );
+        }
+    };
+
+    // Bulk delete selected employees.
+    const handleBulkDelete = async () => {
+        if (selectedIds.length === 0) return;
+
+        const confirmed = window.confirm(
+            `Are you sure you want to delete ${selectedIds.length} selected employee(s)?`
+        );
+
+        if (!confirmed) return;
+
+        const selectedCount = selectedIds.length;
+
+        setActionMessage("");
+
+        try {
+            await bulkDeleteMutation.mutateAsync(selectedIds);
+
+            setActionMessage(
+                `${selectedCount} employee(s) deleted successfully.`
+            );
+
+            setSelectedIds([]);
+
+            if (employees.length === selectedCount && page > 1) {
+                setPage((current) => current - 1);
+            }
+        } catch {
+            setActionMessage(
+                "Unable to delete selected employees. Please try again."
+            );
+        }
+    };
+
+    const handleRefresh = () => {
+        setActionMessage("");
+        refetch();
+    };
+
+    const isMutating =
+        deleteMutation.isPending || bulkDeleteMutation.isPending;
+
+    const hasActiveFilters = Boolean(
+        searchInput ||
+        department ||
+        role ||
+        status ||
+        (isSuperAdmin && organizationId)
+    );
 
     return (
         <div className="space-y-6">
             {/* Page heading */}
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div>
-                    <div className="flex items-center gap-2 text-sm text-slate-500">
-                        <span>Workspace</span>
-                        <span>/</span>
-                        <span className="text-indigo-600">Employees</span>
+                    <div className="flex items-center gap-2">
+                        <Users className="h-6 w-6 text-indigo-600" />
+
+                        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                            Employee Management
+                        </h1>
                     </div>
 
-                    <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                        Employees
-                    </h1>
-
                     <p className="mt-1 text-sm text-slate-500">
-                        Manage your team, employee details and access.
+                        Manage employees, roles, and access across your organization.
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <button
                         type="button"
-                        onClick={() => void refetch()}
+                        onClick={handleRefresh}
                         disabled={isFetching}
-                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                         <RefreshCw
                             size={16}
@@ -527,208 +576,215 @@ const EmployeeManagement = () => {
                     </button>
 
                     {canManageEmployees && (
-                        <Link
-                            href="/employees/new"
-                            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+                        <button
+                            type="button"
+                            onClick={handleAddEmployee}
+                            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
                         >
                             <Plus size={17} />
-                            Add employee
-                        </Link>
+                            Add Employee
+                        </button>
                     )}
                 </div>
             </div>
 
-            {/* Summary cards */}
+            {/* Employee statistics */}
             <EmployeeStats
-                totalEmployees={totalEmployees}
+                totalEmployees={employeesData?.pagination?.total ?? 0}
                 currentPageCount={employees.length}
                 selectedCount={selectedIds.length}
             />
 
-            {/* Employee table container */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div className="border-b border-slate-100 p-4 sm:p-5">
-                    <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-                        <div>
-                            <h2 className="text-base font-semibold text-slate-900">
-                                All employees
-                            </h2>
+            {/* Action message */}
+            {actionMessage && (
+                <div
+                    role="status"
+                    className="flex items-start justify-between gap-3 rounded-lg border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-800"
+                >
+                    <p>{actionMessage}</p>
 
-                            <p className="mt-1 text-sm text-slate-500">
-                                Search and manage employee records.
-                            </p>
+                    <button
+                        type="button"
+                        onClick={() => setActionMessage("")}
+                        aria-label="Dismiss message"
+                        className="rounded p-0.5 hover:bg-indigo-100"
+                    >
+                        <X size={16} />
+                    </button>
+                </div>
+            )}
+
+            {/* Bulk action toolbar */}
+            {canManageEmployees && selectedIds.length > 0 && (
+                <div className="flex flex-col justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50 p-4 sm:flex-row sm:items-center">
+                    <p className="text-sm font-medium text-indigo-900">
+                        {selectedIds.length} employee(s) selected
+                    </p>
+
+                    <button
+                        type="button"
+                        onClick={handleBulkDelete}
+                        disabled={isMutating}
+                        className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                        <Trash2 size={16} />
+                        Delete Selected
+                    </button>
+                </div>
+            )}
+
+            {/* Filters */}
+            <EmployeeFilters
+                search={searchInput}
+                department={department}
+                role={role}
+                status={status}
+                organizationId={isSuperAdmin ? organizationId : ""}
+                organizations={isSuperAdmin ? organizationOptions : []}
+                onSearchChange={handleSearchChange}
+                onDepartmentChange={handleDepartmentChange}
+                onRoleChange={handleRoleChange}
+                onStatusChange={handleStatusChange}
+                onOrganizationChange={handleOrganizationChange}
+            />
+
+            {/* Employee table */}
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                {isLoading ? (
+                    <TableSkeleton />
+                ) : isError ? (
+                    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+                        <div className="mb-4 rounded-full bg-red-50 p-3">
+                            <Users className="h-6 w-6 text-red-500" />
                         </div>
 
-                        {selectedIds.length > 0 && canManageEmployees && (
-                            <button
-                                type="button"
-                                onClick={handleBulkDelete}
-                                disabled={bulkDeleteMutation.isPending}
-                                className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-                            >
-                                <Trash2 size={16} />
+                        <h3 className="text-base font-semibold text-slate-900">
+                            Unable to load employees
+                        </h3>
 
-                                {bulkDeleteMutation.isPending
-                                    ? "Deleting..."
-                                    : `Delete selected (${selectedIds.length})`}
-                            </button>
-                        )}
-                    </div>
-
-                    {/* Search and filters */}
-                    <div className="mt-5">
-                        <EmployeeFilters
-                            search={searchInput}
-                            department={department}
-                            role={role}
-                            status={status}
-                            organizationId={organizationId}
-                            organizations={
-                                isSuperAdmin ? organizationOptions : []
-                            }
-                            onSearchChange={(value) => {
-                                setSearchInput(value);
-                                setPage(1);
-                            }}
-                            onDepartmentChange={(value) => {
-                                setDepartment(value);
-                                setPage(1);
-                            }}
-                            onRoleChange={(value) => {
-                                setRole(value);
-                                setPage(1);
-                            }}
-                            onStatusChange={(value) => {
-                                setStatus(value);
-                                setPage(1);
-                            }}
-                            onOrganizationChange={(value) => {
-                                setOrganizationId(value);
-                                setPage(1);
-                            }}
-                        />
-                    </div>
-                </div>
-
-                {/* Action feedback */}
-                {actionMessage && (
-                    <div
-                        role="status"
-                        className="flex items-center justify-between border-b border-indigo-100 bg-indigo-50 px-5 py-3 text-sm text-indigo-800"
-                    >
-                        <span>{actionMessage}</span>
-
-                        <button
-                            type="button"
-                            onClick={() => setActionMessage("")}
-                            aria-label="Dismiss message"
-                        >
-                            <X size={16} />
-                        </button>
-                    </div>
-                )}
-
-                {/* Initial loading state */}
-                {isLoading && (
-                    <TableSkeleton rows={6} />
-                )}
-
-                {/* Initial error state */}
-                {isError && !data && (
-                    <div className="p-10 text-center">
-                        <p className="font-semibold text-slate-900">
-                            We couldn't load employees.
-                        </p>
-
-                        <p className="mt-2 text-sm text-slate-500">
+                        <p className="mt-2 max-w-md text-sm text-slate-500">
                             {error instanceof Error
                                 ? error.message
-                                : "Please try again."}
+                                : "Something went wrong while loading employees."}
                         </p>
 
                         <button
                             type="button"
-                            onClick={() => void refetch()}
-                            className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                            onClick={handleRefresh}
+                            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
                         >
-                            Try again
+                            <RefreshCw size={15} />
+                            Try Again
                         </button>
                     </div>
-                )}
-
-                {/* Employee table and empty state */}
-                {!isLoading && (!isError || Boolean(data)) && (
-                    <>
-                        {/* Background refresh error */}
-                        {isError && data && (
-                            <div
-                                role="alert"
-                                className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-800"
-                            >
-                                We couldn't refresh the employee list.
-                                Showing the previously loaded data.
-
+                ) : employees.length === 0 ? (
+                    <EmptyState
+                        title={
+                            hasActiveFilters
+                                ? "No matching employees found"
+                                : "No employees yet"
+                        }
+                        description={
+                            hasActiveFilters
+                                ? "Try adjusting your search or filters."
+                                : "Add your first employee to get started."
+                        }
+                        action={
+                            hasActiveFilters ? (
                                 <button
                                     type="button"
-                                    onClick={() => void refetch()}
-                                    className="ml-2 font-semibold underline"
+                                    onClick={handleResetFilters}
+                                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
                                 >
-                                    Retry
+                                    Clear Filters
                                 </button>
-                            </div>
-                        )}
+                            ) : canManageEmployees ? (
+                                <button
+                                    type="button"
+                                    onClick={handleAddEmployee}
+                                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
+                                >
+                                    Add Employee
+                                </button>
+                            ) : undefined
+                        }
+                    />
+                ) : (
+                    <>
+                        <EmployeeTable
+                            employees={employees}
+                            selectedIds={selectedIds}
+                            sortBy={sortBy}
+                            sortOrder={sortOrder}
+                            canManageEmployees={canManageEmployees}
+                            onSelectEmployee={handleSelectEmployee}
+                            onSelectAll={handleSelectAll}
+                            onSort={handleSort}
+                            onEdit={handleEdit}
+                            onDelete={handleDelete}
+                        />
 
-                        {employees.length > 0 ? (
-                            <div className="overflow-x-auto">
-                                <EmployeeTable
-                                    employees={employees}
-                                    selectedIds={selectedIds}
-                                    sortBy={sortBy}
-                                    sortOrder={sortOrder}
-                                    canManageEmployees={canManageEmployees}
-                                    onSort={handleSort}
-                                    onSelectAll={handleSelectAll}
-                                    onSelectEmployee={handleSelectEmployee}
-                                    onEdit={handleEdit}
-                                    onDelete={handleDelete}
-                                />
+                        {isFetching && (
+                            <div className="h-1 w-full overflow-hidden bg-slate-100">
+                                <div className="h-full w-1/3 animate-pulse rounded-full bg-indigo-500" />
                             </div>
-                        ) : (
-                            <EmptyState
-                                icon={<Users size={25} />}
-                                title="No employees found"
-                                description="Try changing your search or filters."
-                                action={
-                                    hasFilters ? (
-                                        <button
-                                            type="button"
-                                            onClick={clearFilters}
-                                            className="text-sm font-semibold text-indigo-600 hover:text-indigo-700"
-                                        >
-                                            Clear all filters
-                                        </button>
-                                    ) : undefined
-                                }
-                            />
                         )}
 
                         {/* Pagination */}
-                        {employees.length > 0 && (
-                            <Pagination
-                                page={page}
-                                limit={PAGE_SIZE}
-                                total={totalEmployees}
-                                totalPages={totalPages}
-                                isLoading={isFetching}
-                                onPageChange={(nextPage) => {
-                                    setPage(nextPage);
-                                    setSelectedIds([]);
-                                }}
-                            />
-                        )}
+                        <Pagination
+                            page={page}
+                            limit={PAGE_SIZE}
+                            total={totalEmployees}
+                            totalPages={totalPages}
+                            isLoading={isFetching}
+                            onPageChange={setPage}
+                        />
                     </>
                 )}
             </div>
+
+            {/* Employee form modal */}
+            {isFormOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="employee-form-title"
+                        className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
+                    >
+                        <div className="border-b border-slate-100 px-6 py-5">
+                            <div>
+                                <h2
+                                    id="employee-form-title"
+                                    className="text-xl font-bold text-slate-900"
+                                >
+                                    {editingEmployee
+                                        ? "Edit employee"
+                                        : "Add new employee"}
+                                </h2>
+
+                                <p className="mt-1 text-sm text-slate-500">
+                                    {editingEmployee
+                                        ? "Update employee information and access."
+                                        : "Enter the details to create a new employee."}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="p-6">
+                            <EmployeeForm
+                                employee={editingEmployee ?? undefined}
+                                organizations={
+                                    isSuperAdmin ? organizations : []
+                                }
+                                isSuperAdmin={isSuperAdmin}
+                                onSuccess={handleFormSuccess}
+                                onCancel={handleCloseForm}
+                            />
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

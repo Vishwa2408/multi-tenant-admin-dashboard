@@ -23,22 +23,22 @@ export const EmployeeStats = ({
                 title="Total employees"
                 value={totalEmployees.toLocaleString("en-IN")}
                 description="Across accessible organizations"
-                icon={<Users size={19} />}
+                icon={<Users size={19} aria-hidden="true" />}
             />
 
             <StatCard
                 title="Current page"
                 value={currentPageCount}
                 description="Records on this page"
-                icon={<UserCheck size={19} />}
+                icon={<UserCheck size={19} aria-hidden="true" />}
                 iconClassName="bg-sky-50 text-sky-600"
             />
 
             <StatCard
                 title="Selected employees"
                 value={selectedCount}
-                description="Selected for bulk actions"
-                icon={<UserRoundCheck size={19} />}
+                description="Selected on this page"
+                icon={<UserRoundCheck size={19} aria-hidden="true" />}
                 iconClassName="bg-violet-50 text-violet-600"
             />
         </div>
