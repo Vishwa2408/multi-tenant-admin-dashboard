@@ -9,10 +9,12 @@ import type {
     Employee,
     EmployeeSortField,
 } from "@/types/employee";
+import type { Organization } from "@/types/organization";
 import { SortButton } from "@/components/ui/sort-button";
 
 interface EmployeeTableProps {
     employees: Employee[];
+    organizations: Organization[];
     selectedIds: string[];
     sortBy: EmployeeSortField;
     sortOrder: "asc" | "desc";
@@ -29,6 +31,7 @@ interface EmployeeTableProps {
 
 const EmployeeTable = ({
     employees,
+    organizations,
     selectedIds,
     sortBy,
     sortOrder,
@@ -40,6 +43,13 @@ const EmployeeTable = ({
     onDelete,
 }: EmployeeTableProps) => {
     const selectedIdSet = new Set(selectedIds);
+
+    const organizationNames = new Map(
+        organizations.map((organization) => [
+            organization.id,
+            organization.name,
+        ])
+    );
 
     const selectedOnPage = employees.filter((employee) =>
         selectedIdSet.has(employee.id)
@@ -72,7 +82,7 @@ const EmployeeTable = ({
 
     return (
         <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left">
+            <table className="w-full min-w-[1050px] text-left">
                 <caption className="sr-only">
                     Employee management table
                 </caption>
@@ -117,6 +127,10 @@ const EmployeeTable = ({
                             >
                                 Employee
                             </SortButton>
+                        </th>
+
+                        <th scope="col" className="px-5 py-4">
+                            Organization
                         </th>
 
                         <th
@@ -248,6 +262,12 @@ const EmployeeTable = ({
                                         {employee.id}
                                     </div>
                                 </th>
+
+                                <td className="px-5 py-4 text-sm text-slate-600">
+                                    {organizationNames.get(
+                                        employee.organizationId
+                                    ) ?? "—"}
+                                </td>
 
                                 <td className="px-5 py-4 text-sm text-slate-600">
                                     {employee.email}

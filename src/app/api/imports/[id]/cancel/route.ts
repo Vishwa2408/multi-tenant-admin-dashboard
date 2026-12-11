@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 
 import { getCurrentSession } from "@/lib/server/auth/session";
@@ -59,11 +58,19 @@ export const POST = async (
                 ? error.statusCode
                 : 500;
 
+        const code =
+            error &&
+                typeof error === "object" &&
+                "code" in error &&
+                typeof error.code === "string"
+                ? error.code
+                : "IMPORT_CANCEL_FAILED";
+
         return createErrorResponse(
             status < 500 && error instanceof Error
                 ? error.message
                 : "Unable to cancel this import.",
-            "IMPORT_CANCEL_FAILED",
+            code,
             status
         );
     }

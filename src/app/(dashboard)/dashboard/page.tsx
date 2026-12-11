@@ -5,6 +5,7 @@ import {
     Clock,
     Building2,
     ArrowUpRight,
+    // Link as LinkIcon,
 } from "lucide-react";
 
 import { redirect } from "next/navigation";
@@ -13,6 +14,7 @@ import { getCurrentSession } from "@/lib/server/auth/session";
 import { getDashboardSummary } from "@/lib/server/services/dashboard-service";
 
 import type { EmployeeStatus } from "@/types/employee";
+import Link from "next/link";
 // export const instant = false;
 
 const statusStyles: Record<EmployeeStatus, string> = {
@@ -72,7 +74,7 @@ const DashboardPage = async () => {
                     </h1>
 
                     <p className="mt-2 text-sm text-slate-500">
-                        Here's what's happening in your workspace today.
+                        Here&apos;s what&apos;s happening in your workspace today.
                     </p>
                 </div>
 
@@ -169,12 +171,12 @@ const DashboardPage = async () => {
                         </p>
                     </div>
 
-                    <a
+                    <Link
                         href="/employees"
                         className="text-sm font-semibold text-indigo-600 transition hover:text-indigo-700"
                     >
                         View all
-                    </a>
+                    </Link>
                 </div>
 
                 {summary.recentEmployees.length === 0 ? (

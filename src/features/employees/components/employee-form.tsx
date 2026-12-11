@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { joiResolver } from "@hookform/resolvers/joi";
 import { useForm } from "react-hook-form";
 
@@ -106,26 +106,7 @@ const EmployeeForm = ({
         },
     });
 
-    // Update form values when switching employees.
-    useEffect(() => {
-        reset({
-            firstName: employee?.firstName ?? "",
-            lastName: employee?.lastName ?? "",
-            email: employee?.email ?? "",
-            department: employee?.department ?? "",
-            designation: employee?.designation ?? "",
-            role: employee?.role ?? "VIEWER",
-            status: employee?.status ?? "ACTIVE",
-            joiningDate: employee?.joiningDate ?? "",
-            organizationId: employee?.organizationId ?? "",
-        });
-
-        setCurrentVersion(employee?.version ?? 1);
-        setHasVersionConflict(false);
-    }, [employee, reset]);
-
     const onSubmit = async (values: EmployeeFormValues) => {
-        // Organization is required when a Super Admin creates an employee.
         if (
             !isEditMode &&
             isSuperAdmin &&
@@ -253,6 +234,7 @@ const EmployeeForm = ({
             className="space-y-6"
             noValidate
         >
+
             {errors.root?.server?.message && (
                 <div
                     role="alert"

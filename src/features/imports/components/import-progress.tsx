@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -29,13 +28,9 @@ interface SummaryCardProps {
     value: number;
 }
 
-const SummaryCard = ({
-    label,
-    value,
-}: SummaryCardProps) => (
+const SummaryCard = ({ label, value }: SummaryCardProps) => (
     <div className="rounded-lg border border-gray-200 bg-white p-4">
         <p className="text-xs text-gray-500">{label}</p>
-
         <p className="mt-1 text-2xl font-semibold tabular-nums text-gray-900">
             {value.toLocaleString()}
         </p>
@@ -59,23 +54,37 @@ export const ImportProgress = ({
         job.status === "COMPLETED_WITH_ERRORS";
 
     const isCancelled = job.status === "CANCELLED";
-
     const isReady = job.status === "READY";
+    const isActionInProgress =
+        isStarting || isCancelling || isRetrying;
 
-    const hasFailedRows = job.failed > 0;
+    const hasRetryableRows = job.rows.some(
+        (row) =>
+            row.status === "FAILED" ||
+            row.status === "PENDING"
+    );
+
+    const hasImportIssues =
+        job.failed > 0 || job.duplicates > 0;
 
     const processed =
-        job.successful + job.failed + job.skipped;
+        job.successful +
+        job.failed +
+        job.skipped +
+        job.duplicates;
 
     const progress =
         job.total > 0
-            ? Math.round((processed / job.total) * 100)
+            ? Math.min(
+                100,
+                Math.round((processed / job.total) * 100)
+            )
             : 0;
 
     const statusLabel = job.status.replaceAll("_", " ");
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-4" aria-live="polite">
             {/* Status header */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -104,25 +113,17 @@ export const ImportProgress = ({
             </div>
 
             {/* Summary cards */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <SummaryCard
-                    label="Total"
-                    value={job.total}
-                />
-
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <SummaryCard label="Total" value={job.total} />
                 <SummaryCard
                     label="Successful"
                     value={job.successful}
                 />
-
+                <SummaryCard label="Failed" value={job.failed} />
+                <SummaryCard label="Skipped" value={job.skipped} />
                 <SummaryCard
-                    label="Failed"
-                    value={job.failed}
-                />
-
-                <SummaryCard
-                    label="Skipped"
-                    value={job.skipped}
+                    label="Duplicates"
+                    value={job.duplicates}
                 />
             </div>
 
@@ -162,13 +163,12 @@ export const ImportProgress = ({
             {isProcessing && (
                 <div className="flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-700">
                     <Loader2 size={17} className="animate-spin" />
-
                     Import is running. You can cancel it at any time.
                 </div>
             )}
 
-            {/* Completed message */}
-            {isCompleted && !hasFailedRows && (
+            {/* Successful completion */}
+            {isCompleted && !hasImportIssues && (
                 <div className="flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
                     <CheckCircle2 size={18} className="shrink-0" />
 
@@ -184,8 +184,8 @@ export const ImportProgress = ({
                 </div>
             )}
 
-            {/* Partial success message */}
-            {isCompleted && hasFailedRows && (
+            {/* Partial completion */}
+            {isCompleted && hasImportIssues && (
                 <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
                     <AlertCircle size={18} className="shrink-0" />
 
@@ -195,22 +195,23 @@ export const ImportProgress = ({
                         </p>
 
                         <p className="mt-1 text-xs">
-                            {job.successful} rows imported and {job.failed}{" "}
-                            rows need attention.
+                            {job.successful} rows imported,{" "}
+                            {job.failed} failed, and{" "}
+                            {job.duplicates} duplicate emails skipped.
                         </p>
                     </div>
                 </div>
             )}
 
-            {/* Cancelled message */}
+            {/* Cancelled */}
             {isCancelled && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                    Import cancelled. Successfully imported employees have
-                    been retained.
+                    Import cancelled. Successfully imported employees
+                    have been retained.
                 </div>
             )}
 
-            {/* Failed job message */}
+            {/* Failed */}
             {job.status === "FAILED" && (
                 <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                     Import processing stopped unexpectedly. Review the
@@ -224,15 +225,17 @@ export const ImportProgress = ({
                     <button
                         type="button"
                         onClick={onStart}
-                        disabled={isStarting}
+                        disabled={isActionInProgress}
                         className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {isStarting ? (
-                            <Loader2 size={17} className="animate-spin" />
+                            <Loader2
+                                size={17}
+                                className="animate-spin"
+                            />
                         ) : (
                             <Play size={17} />
                         )}
-
                         Start import
                     </button>
                 )}
@@ -241,21 +244,25 @@ export const ImportProgress = ({
                     <button
                         type="button"
                         onClick={onCancel}
-                        disabled={isCancelling}
+                        disabled={isActionInProgress}
                         className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-5 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {isCancelling ? (
-                            <Loader2 size={17} className="animate-spin" />
+                            <Loader2
+                                size={17}
+                                className="animate-spin"
+                            />
                         ) : (
                             <X size={17} />
                         )}
-
                         Cancel import
                     </button>
                 )}
 
-                {(isCompleted || isCancelled || job.status === "FAILED") &&
-                    hasFailedRows && (
+                {(isCompleted ||
+                    isCancelled ||
+                    job.status === "FAILED") &&
+                    hasRetryableRows && (
                         <button
                             type="button"
                             onClick={onRetry}
@@ -270,21 +277,23 @@ export const ImportProgress = ({
                             ) : (
                                 <RotateCcw size={17} />
                             )}
-
                             Retry failed rows
                         </button>
                     )}
 
-                {(isCompleted || isCancelled || job.status === "FAILED") && (
-                    <button
-                        type="button"
-                        onClick={onNewImport}
-                        className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                    >
-                        <RefreshCw size={16} />
-                        New import
-                    </button>
-                )}
+                {(isCompleted ||
+                    isCancelled ||
+                    job.status === "FAILED") && (
+                        <button
+                            type="button"
+                            onClick={onNewImport}
+                            disabled={isRetrying}
+                            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            <RefreshCw size={16} />
+                            New import
+                        </button>
+                    )}
             </div>
         </div>
     );

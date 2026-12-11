@@ -1,14 +1,45 @@
-
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 import { getCurrentSession } from "@/lib/server/auth/session";
-import { listOrganizations } from "@/lib/server/services/organization-service";
+import {
+    createOrganization,
+    listOrganizations,
+} from "@/lib/server/services/organization-service";
+import type { CreateOrganizationInput } from "@/types/organization";
 
 export const dynamic = "force-dynamic";
 
+const errorResponse = (error: unknown, fallbackMessage: string) => {
+    const statusCode =
+        error instanceof Error && "statusCode" in error
+            ? Number(error.statusCode)
+            : 500;
+
+    const code =
+        error instanceof Error && "code" in error
+            ? String(error.code)
+            : "INTERNAL_SERVER_ERROR";
+
+    const message =
+        statusCode >= 400 && statusCode < 500 && error instanceof Error
+            ? error.message
+            : fallbackMessage;
+
+    return NextResponse.json(
+        {
+            success: false,
+            error: {
+                code,
+                message,
+            },
+        },
+        { status: statusCode >= 400 && statusCode <= 599 ? statusCode : 500 }
+    );
+};
+
+// GET /api/organizations
 export const GET = async () => {
     try {
-        // 1. Get the authenticated session.
         const session = await getCurrentSession();
 
         if (!session) {
@@ -24,10 +55,8 @@ export const GET = async () => {
             );
         }
 
-        // 2. Fetch organizations based on the authenticated user's role.
         const organizations = listOrganizations(session.user);
 
-        // 3. Return the organizations.
         return NextResponse.json(
             {
                 success: true,
@@ -40,30 +69,142 @@ export const GET = async () => {
             }
         );
     } catch (error) {
-        const statusCode =
-            error instanceof Error && "statusCode" in error
-                ? Number(error.statusCode)
-                : 500;
+        return errorResponse(
+            error,
+            "Unable to fetch organizations."
+        );
+    }
+};
 
-        const code =
-            error instanceof Error && "code" in error
-                ? String(error.code)
-                : "INTERNAL_SERVER_ERROR";
+// POST /api/organizations
+export const POST = async (request: NextRequest) => {
+    try {
+        const session = await getCurrentSession();
 
-        const message =
-            error instanceof Error
-                ? error.message
-                : "Unable to fetch organizations.";
+        if (!session) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: {
+                        code: "UNAUTHORIZED",
+                        message: "Authentication is required.",
+                    },
+                },
+                { status: 401 }
+            );
+        }
+
+        let body: unknown;
+
+        try {
+            body = await request.json();
+        } catch {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: {
+                        code: "INVALID_REQUEST_BODY",
+                        message: "Please provide valid JSON.",
+                    },
+                },
+                { status: 400 }
+            );
+        }
+
+        if (
+            typeof body !== "object" ||
+            body === null ||
+            Array.isArray(body)
+        ) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: {
+                        code: "INVALID_REQUEST_BODY",
+                        message: "Request body must be a JSON object.",
+                    },
+                },
+                { status: 400 }
+            );
+        }
+
+        const input = body as Record<string, unknown>;
+
+        const requiredFields = [
+            "name",
+            "slug",
+            "email",
+            "industry",
+            "location",
+        ] as const;
+
+        const hasInvalidTextField = requiredFields.some(
+            (field) =>
+                typeof input[field] !== "string" ||
+                !(input[field] as string).trim()
+        );
+
+        if (hasInvalidTextField) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: {
+                        code: "REQUIRED_FIELDS_MISSING",
+                        message: "All required organization fields must be provided.",
+                    },
+                },
+                { status: 400 }
+            );
+        }
+
+        if (
+            input.status !== "ACTIVE" &&
+            input.status !== "INACTIVE"
+        ) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: {
+                        code: "INVALID_STATUS",
+                        message: "Status must be ACTIVE or INACTIVE.",
+                    },
+                },
+                { status: 400 }
+            );
+        }
+
+        // Only pass supported fields to the service.
+        // IDs, employee counts and timestamps are generated by the server.
+        const organizationInput: CreateOrganizationInput = {
+            name: input.name as string,
+            slug: input.slug as string,
+            email: input.email as string,
+            industry: input.industry as string,
+            location: input.location as string,
+            status: input.status,
+        };
+
+        const organization = createOrganization(
+            session.user,
+            organizationInput
+        );
 
         return NextResponse.json(
             {
-                success: false,
-                error: {
-                    code,
-                    message,
-                },
+                success: true,
+                data: organization,
             },
-            { status: statusCode }
+            {
+                status: 201,
+                headers: {
+                    "Cache-Control": "no-store",
+                },
+            }
+        );
+    } catch (error) {
+        return errorResponse(
+            error,
+            "Unable to create organization."
         );
     }
 };

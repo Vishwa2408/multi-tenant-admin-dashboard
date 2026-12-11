@@ -7,15 +7,12 @@ import type {
     EmployeeListParams,
     EmployeeListResult,
     EmployeeSortField,
-    EmployeeRole,
-    EmployeeStatus,
     CreateEmployeeInput,
     UpdateEmployeeInput,
 } from "@/types/employee";
 
 import { getDatabase } from "@/lib/server/mock-db/database";
 import {
-    AuthorizationError,
     getOrganizationScope,
     requireAuthentication,
     requireRole,
@@ -45,35 +42,6 @@ const allowedSortFields: EmployeeSortField[] = [
     "joiningDate",
     "createdAt",
 ];
-
-const isValidEmployeeRole = (
-    role: unknown
-): role is EmployeeRole => {
-    return role === "ORG_ADMIN" || role === "VIEWER";
-};
-
-const isValidEmployeeStatus = (
-    status: unknown
-): status is EmployeeStatus => {
-    return (
-        status === "ACTIVE" ||
-        status === "INACTIVE" ||
-        status === "ON_LEAVE"
-    );
-};
-
-const isValidDateOnly = (date: string): boolean => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        return false;
-    }
-
-    const parsedDate = new Date(`${date}T00:00:00.000Z`);
-
-    return (
-        !Number.isNaN(parsedDate.getTime()) &&
-        parsedDate.toISOString().slice(0, 10) === date
-    );
-};
 
 export const listEmployees = (
     user: AuthUser | null,

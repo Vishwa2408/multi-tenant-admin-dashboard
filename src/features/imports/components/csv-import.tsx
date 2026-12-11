@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useMemo, useState, type ChangeEvent } from "react";
 
 import {
     FileSpreadsheet,
@@ -11,7 +10,14 @@ import {
     AlertCircle,
 } from "lucide-react";
 
-import { parseEmployeeCsv } from "@/features/imports/services/csv-parser";
+import {
+    EMPLOYEE_CSV_FIELDS,
+    getSuggestedColumnMapping,
+    mapEmployeeCsvRows,
+    parseEmployeeCsv,
+    type CsvColumnMapping,
+    type RawCsvRow,
+} from "@/features/imports/services/csv-parser";
 
 import {
     useCreateImport,
@@ -26,7 +32,6 @@ import { ImportProgress } from "@/features/imports/components/import-progress";
 
 import type { AuthUser } from "@/types/auth";
 import type { Organization } from "@/types/organization";
-import type { ImportEmployeeRow } from "@/features/imports/types/import";
 
 interface CsvImportProps {
     user: AuthUser;
@@ -38,10 +43,23 @@ const CsvImport = ({
     organizations,
 }: CsvImportProps) => {
     const [file, setFile] = useState<File | null>(null);
-    const [rows, setRows] = useState<ImportEmployeeRow[]>([]);
+    const [rawRows, setRawRows] = useState<RawCsvRow[]>([]);
+    const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
+    const [columnMapping, setColumnMapping] =
+        useState<CsvColumnMapping | null>(null);
+
+    const rows = useMemo(
+        () =>
+            rawRows.length > 0 && columnMapping
+                ? mapEmployeeCsvRows(rawRows, columnMapping)
+                : [],
+        [rawRows, columnMapping]
+    );
+
     const [organizationId, setOrganizationId] = useState(
         user.organizationId ?? ""
     );
+
     const [jobId, setJobId] = useState<string>();
     const [parseError, setParseError] = useState("");
     const [isParsing, setIsParsing] = useState(false);
@@ -51,13 +69,21 @@ const CsvImport = ({
     const cancelImportMutation = useCancelImport();
     const retryImportMutation = useRetryImport();
 
-    const { data: job } = useImportProgress(jobId);
+    const {
+        data: job,
+        isLoading: isJobLoading,
+        isError: isJobError,
+        error: jobError,
+        refetch: refetchJob,
+    } = useImportProgress(jobId);
 
     const isSuperAdmin = user.role === "SUPER_ADMIN";
 
     const resetImport = () => {
         setFile(null);
-        setRows([]);
+        setRawRows([]);
+        setCsvHeaders([]);
+        setColumnMapping(null);
         setJobId(undefined);
         setParseError("");
         setIsParsing(false);
@@ -93,7 +119,12 @@ const CsvImport = ({
 
         try {
             const result = await parseEmployeeCsv(selectedFile);
-            setRows(result.rows);
+
+            setCsvHeaders(result.headers);
+            setRawRows(result.rawRows);
+            setColumnMapping(
+                getSuggestedColumnMapping(result.headers)
+            );
         } catch (error) {
             setParseError(
                 error instanceof Error
@@ -340,6 +371,70 @@ const CsvImport = ({
                 </div>
             )}
 
+            {/* CSV column mapping */}
+            {!jobId && rawRows.length > 0 && columnMapping && (
+                <section className="rounded-xl border border-gray-200 bg-white p-5">
+                    <div className="mb-4">
+                        <h3 className="text-sm font-semibold text-gray-900">
+                            Map CSV columns
+                        </h3>
+
+                        <p className="mt-1 text-xs text-gray-500">
+                            Match each employee field to the corresponding
+                            column in your file. Suggested matches are
+                            selected automatically.
+                        </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        {EMPLOYEE_CSV_FIELDS.map((field) => (
+                            <label
+                                key={field.key}
+                                className="block space-y-1.5"
+                            >
+                                <span className="text-xs font-medium text-gray-700">
+                                    {field.label}
+                                </span>
+
+                                <select
+                                    value={columnMapping[field.key]}
+                                    onChange={(event) =>
+                                        setColumnMapping((current) =>
+                                            current
+                                                ? {
+                                                    ...current,
+                                                    [field.key]:
+                                                        event.target.value,
+                                                }
+                                                : current
+                                        )
+                                    }
+                                    className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                                >
+                                    <option value="">
+                                        Select CSV column
+                                    </option>
+
+                                    {csvHeaders.map((header) => (
+                                        <option
+                                            key={header}
+                                            value={header}
+                                        >
+                                            {header}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                        ))}
+                    </div>
+
+                    <p className="mt-3 text-xs text-gray-500">
+                        {rows.length.toLocaleString()} rows ready to preview.
+                        Unmapped fields will be reported by row validation.
+                    </p>
+                </section>
+            )}
+
             {/* Generate preview */}
             {!jobId && rows.length > 0 && (
                 <div className="flex justify-end">
@@ -347,7 +442,7 @@ const CsvImport = ({
                         type="button"
                         onClick={handleCreatePreview}
                         disabled={
-                            createImportMutation.isPending ||
+                            isBusy ||
                             isParsing ||
                             (isSuperAdmin && !organizationId)
                         }
@@ -368,10 +463,28 @@ const CsvImport = ({
             )}
 
             {/* Import job */}
-            {jobId && !job && (
+            {jobId && isJobLoading && !job && (
                 <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-5 text-sm text-gray-600">
                     <Loader2 size={18} className="animate-spin" />
                     Loading import preview...
+                </div>
+            )}
+
+            {jobId && isJobError && !job && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-4">
+                    <p className="text-sm text-red-700">
+                        {jobError instanceof Error
+                            ? jobError.message
+                            : "Unable to load import details."}
+                    </p>
+
+                    <button
+                        type="button"
+                        onClick={() => refetchJob()}
+                        className="text-sm font-medium text-blue-700 hover:underline"
+                    >
+                        Retry loading
+                    </button>
                 </div>
             )}
 

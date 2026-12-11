@@ -22,6 +22,18 @@ const createErrorResponse = (
 
     return NextResponse.json(response, { status });
 };
+const getErrorCode = (error: unknown): string => {
+    if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        typeof error.code === "string"
+    ) {
+        return error.code;
+    }
+
+    return "IMPORT_FETCH_FAILED";
+};
 
 export const GET = async (
     _request: NextRequest,
@@ -62,7 +74,7 @@ export const GET = async (
             status < 500 && error instanceof Error
                 ? error.message
                 : "Unable to retrieve import progress.",
-            "IMPORT_FETCH_FAILED",
+            getErrorCode(error),
             status
         );
     }

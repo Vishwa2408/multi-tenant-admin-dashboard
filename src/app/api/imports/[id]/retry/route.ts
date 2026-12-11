@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 
 import { getCurrentSession } from "@/lib/server/auth/session";
@@ -50,6 +49,7 @@ export const POST = async (
         return NextResponse.json(response, {
             headers: { "Cache-Control": "no-store" },
         });
+
     } catch (error) {
         const status =
             typeof error === "object" &&
@@ -59,11 +59,19 @@ export const POST = async (
                 ? error.statusCode
                 : 500;
 
+        const code =
+            error &&
+                typeof error === "object" &&
+                "code" in error &&
+                typeof error.code === "string"
+                ? error.code
+                : "IMPORT_RETRY_FAILED";
+
         return createErrorResponse(
             status < 500 && error instanceof Error
                 ? error.message
                 : "Unable to retry failed rows.",
-            "IMPORT_RETRY_FAILED",
+            code,
             status
         );
     }

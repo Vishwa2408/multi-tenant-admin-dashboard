@@ -162,7 +162,31 @@ const EmployeeManagement = () => {
         searchParams.get("sortOrder") === "asc" ? "asc" : "desc"
     );
 
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    // Selection is associated with the current list query.
+    // Changing page, filters, search, or sorting automatically
+    // makes the previous selection inactive.
+    const selectionKey = JSON.stringify([
+        page,
+        debouncedSearch,
+        department,
+        role,
+        status,
+        organizationId,
+        sortBy,
+        sortOrder,
+    ]);
+
+    const [selection, setSelection] = useState<{
+        key: string;
+        ids: string[];
+    }>({
+        key: selectionKey,
+        ids: [],
+    });
+
+    const selectedIds =
+        selection.key === selectionKey ? selection.ids : [];
+
     const [actionMessage, setActionMessage] = useState("");
 
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -234,8 +258,6 @@ const EmployeeManagement = () => {
         setSortOrder(
             params.get("sortOrder") === "asc" ? "asc" : "desc"
         );
-
-        setSelectedIds([]);
     }, [searchParams, isSuperAdmin]);
 
     // Query parameters for the employee API.
@@ -350,20 +372,6 @@ const EmployeeManagement = () => {
         searchParams,
     ]);
 
-    // Clear selection when the displayed records change.
-    useEffect(() => {
-        setSelectedIds([]);
-    }, [
-        page,
-        debouncedSearch,
-        department,
-        role,
-        status,
-        organizationId,
-        sortBy,
-        sortOrder,
-    ]);
-
     const handleSearchChange = (value: string) => {
         setSearchInput(value);
     };
@@ -413,24 +421,37 @@ const EmployeeManagement = () => {
         setSortBy("createdAt");
         setSortOrder("desc");
         setPage(1);
-        setSelectedIds([]);
+
+        setSelection({
+            key: selectionKey,
+            ids: [],
+        });
     };
 
     // Employee selection.
     const handleSelectEmployee = (employeeId: string) => {
-        setSelectedIds((current) =>
-            current.includes(employeeId)
-                ? current.filter((id) => id !== employeeId)
-                : [...current, employeeId]
-        );
+        setSelection((current) => {
+            const currentIds =
+                current.key === selectionKey ? current.ids : [];
+
+            const nextIds = currentIds.includes(employeeId)
+                ? currentIds.filter((id) => id !== employeeId)
+                : [...currentIds, employeeId];
+
+            return {
+                key: selectionKey,
+                ids: nextIds,
+            };
+        });
     };
 
     const handleSelectAll = (checked: boolean) => {
-        setSelectedIds(
-            checked
+        setSelection({
+            key: selectionKey,
+            ids: checked
                 ? employees.map((employee) => employee.id)
-                : []
-        );
+                : [],
+        });
     };
 
     // Employee form modal.
@@ -461,7 +482,11 @@ const EmployeeManagement = () => {
                 : `${employee.firstName} ${employee.lastName} created successfully.`
         );
 
-        setSelectedIds([]);
+        setSelection({
+            key: selectionKey,
+            ids: [],
+        });
+
         setPage(1);
     };
 
@@ -482,7 +507,10 @@ const EmployeeManagement = () => {
                 `${employee.firstName} ${employee.lastName} deleted successfully.`
             );
 
-            setSelectedIds([]);
+            setSelection({
+                key: selectionKey,
+                ids: [],
+            });
 
             if (employees.length === 1 && page > 1) {
                 setPage((current) => current - 1);
@@ -515,7 +543,10 @@ const EmployeeManagement = () => {
                 `${selectedCount} employee(s) deleted successfully.`
             );
 
-            setSelectedIds([]);
+            setSelection({
+                key: selectionKey,
+                ids: [],
+            });
 
             if (employees.length === selectedCount && page > 1) {
                 setPage((current) => current - 1);
@@ -713,6 +744,7 @@ const EmployeeManagement = () => {
                     <>
                         <EmployeeTable
                             employees={employees}
+                            organizations={organizations}
                             selectedIds={selectedIds}
                             sortBy={sortBy}
                             sortOrder={sortOrder}
@@ -773,6 +805,7 @@ const EmployeeManagement = () => {
 
                         <div className="p-6">
                             <EmployeeForm
+                                key={editingEmployee?.id ?? "new"}
                                 employee={editingEmployee ?? undefined}
                                 organizations={
                                     isSuperAdmin ? organizations : []

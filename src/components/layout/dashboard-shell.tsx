@@ -56,14 +56,14 @@ const DashboardShell = ({
             href: "/organizations",
             icon: Building2,
             visible: user.role === "SUPER_ADMIN",
-            disabled: true,
+            disabled: false,
         },
         {
             label: "Imports",
             href: "/imports",
             icon: FileSpreadsheet,
             visible: user.role !== "VIEWER",
-            disabled: true,
+            disabled: false,
         },
     ];
 

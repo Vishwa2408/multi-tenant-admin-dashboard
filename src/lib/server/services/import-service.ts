@@ -1,4 +1,3 @@
-
 import "server-only";
 
 import { randomUUID } from "node:crypto";
@@ -124,7 +123,12 @@ const getSummary = (job: ImportJob): ImportSummary => ({
     successful: job.successful,
     failed: job.failed,
     skipped: job.skipped,
-    processed: job.successful + job.failed + job.skipped,
+    duplicates: job.duplicates,
+    processed:
+        job.successful +
+        job.failed +
+        job.skipped +
+        job.duplicates,
 });
 
 const getRowErrors = (row: ImportEmployeeRow): string[] => {
@@ -192,6 +196,7 @@ export const createImportJob = (
             (row) => row.status === "FAILED"
         ).length,
         skipped: 0,
+        duplicates: 0,
         failureInjected: false,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -299,11 +304,11 @@ export const processImportJob = async (
                 const email = row.data.email.trim().toLowerCase();
 
                 if (existingEmails.has(email)) {
-                    row.status = "FAILED";
+                    row.status = "DUPLICATE";
                     row.errors = [
                         "An employee with this email already exists.",
                     ];
-                    job.failed += 1;
+                    job.duplicates += 1;
                     continue;
                 }
 
@@ -343,8 +348,8 @@ export const processImportJob = async (
 
                 job.successful += 1;
 
-                // Simulate a deterministic failure once the configured
-                // number of successful records has been imported.
+                // Inject a deterministic failure after the configured
+                // number of successful records.
                 if (
                     shouldInjectFailure &&
                     job.successful >= failAfter
@@ -369,7 +374,7 @@ export const processImportJob = async (
 
         if (!isImportCancelled(job)) {
             job.status =
-                job.failed > 0
+                job.failed > 0 || job.duplicates > 0
                     ? "COMPLETED_WITH_ERRORS"
                     : "COMPLETED";
         }
@@ -425,7 +430,8 @@ export const retryFailedImportRows = (
         );
     }
 
-    // Retry failed rows and resume pending rows after interruption.
+    // Only retry failed and pending rows.
+    // Successful and duplicate rows remain unchanged.
     const retryableRows = job.rows.filter(
         (row) =>
             row.status === "FAILED" ||

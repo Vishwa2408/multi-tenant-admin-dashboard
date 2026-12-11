@@ -1,5 +1,7 @@
-
-import type { Employee, EmployeeStatus, EmployeeRole } from "@/types/employee";
+import type {
+    EmployeeStatus,
+    EmployeeRole,
+} from "@/types/employee";
 
 export type ImportJobStatus =
     | "READY"
@@ -13,7 +15,8 @@ export type ImportRowStatus =
     | "PENDING"
     | "SUCCESS"
     | "FAILED"
-    | "SKIPPED";
+    | "SKIPPED"
+    | "DUPLICATE";
 
 export interface ImportEmployeeRow {
     firstName: string;
@@ -44,6 +47,7 @@ export interface ImportJob {
     successful: number;
     failed: number;
     skipped: number;
+    duplicates: number;
     createdAt: string;
     updatedAt: string;
     failureInjected: boolean;
@@ -56,5 +60,6 @@ export interface ImportSummary {
     successful: number;
     failed: number;
     skipped: number;
+    duplicates: number;
     processed: number;
 }

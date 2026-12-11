@@ -54,11 +54,29 @@ const statusRule = Joi.string()
     .valid("ACTIVE", "INACTIVE", "ON_LEAVE");
 
 const joiningDateRule = Joi.string()
+    .trim()
     .pattern(/^\d{4}-\d{2}-\d{2}$/)
-    .isoDate()
+    .custom((value, helpers) => {
+        const [year, month, day] = value.split("-").map(Number);
+
+        const date = new Date(Date.UTC(year, month - 1, day));
+
+        const isValidDate =
+            date.getUTCFullYear() === year &&
+            date.getUTCMonth() === month - 1 &&
+            date.getUTCDate() === day;
+
+        if (!isValidDate) {
+            return helpers.error("date.invalid");
+        }
+
+        return value;
+    })
     .messages({
-        "string.pattern.base": "Joining date must use YYYY-MM-DD format.",
-        "string.isoDate": "Please provide a valid joining date.",
+        "string.pattern.base":
+            "Joining date must use YYYY-MM-DD format.",
+        "date.invalid":
+            "Please provide a valid joining date.",
     });
 
 // Create employee validation.
@@ -72,7 +90,7 @@ export const createEmployeeSchema =
         role: roleRule.required(),
         status: statusRule.required(),
         joiningDate: joiningDateRule.required(),
-        organizationId: Joi.string().optional(),
+        organizationId: Joi.string().allow("").optional(),
     })
         .unknown(false)
         .required();
