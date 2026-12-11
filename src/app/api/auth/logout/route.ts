@@ -4,7 +4,6 @@ import type { ApiResponse } from "@/types/api";
 
 import { clearSessionCookie } from "@/lib/server/auth/session";
 
-export const runtime = "nodejs";
 
 export const POST = async () => {
     try {

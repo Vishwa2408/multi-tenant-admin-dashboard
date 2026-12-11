@@ -7,16 +7,19 @@ import type {
     EmployeeListParams,
     EmployeeListResult,
     EmployeeSortField,
+    EmployeeRole,
+    EmployeeStatus,
     CreateEmployeeInput,
     UpdateEmployeeInput,
 } from "@/types/employee";
 
 import { getDatabase } from "@/lib/server/mock-db/database";
 import {
+    AuthorizationError,
     getOrganizationScope,
     requireAuthentication,
-    requireOrganizationAccess,
     requireRole,
+    requireOrganizationAccess,
 } from "@/lib/permissions/authorization";
 
 export class EmployeeServiceError extends Error {
@@ -42,6 +45,35 @@ const allowedSortFields: EmployeeSortField[] = [
     "joiningDate",
     "createdAt",
 ];
+
+const isValidEmployeeRole = (
+    role: unknown
+): role is EmployeeRole => {
+    return role === "ORG_ADMIN" || role === "VIEWER";
+};
+
+const isValidEmployeeStatus = (
+    status: unknown
+): status is EmployeeStatus => {
+    return (
+        status === "ACTIVE" ||
+        status === "INACTIVE" ||
+        status === "ON_LEAVE"
+    );
+};
+
+const isValidDateOnly = (date: string): boolean => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return false;
+    }
+
+    const parsedDate = new Date(`${date}T00:00:00.000Z`);
+
+    return (
+        !Number.isNaN(parsedDate.getTime()) &&
+        parsedDate.toISOString().slice(0, 10) === date
+    );
+};
 
 export const listEmployees = (
     user: AuthUser | null,
@@ -240,7 +272,7 @@ export const createEmployee = (
     user: AuthUser | null,
     input: CreateEmployeeInput
 ): Employee => {
-    // 1. Verify the user's role.
+    // 1. Verify authentication and permissions.
     const authenticatedUser = requireRole(user, [
         "SUPER_ADMIN",
         "ORG_ADMIN",
@@ -252,15 +284,15 @@ export const createEmployee = (
     let organizationId: string;
 
     if (authenticatedUser.role === "SUPER_ADMIN") {
-        if (!input.organizationId) {
+        if (!input.organizationId?.trim()) {
             throw new EmployeeServiceError(
-                "Organization ID is required.",
+                "Please select an organization.",
                 400,
                 "ORGANIZATION_ID_REQUIRED"
             );
         }
 
-        organizationId = input.organizationId;
+        organizationId = input.organizationId.trim();
     } else {
         if (!authenticatedUser.organizationId) {
             throw new EmployeeServiceError(
@@ -272,7 +304,11 @@ export const createEmployee = (
 
         organizationId = authenticatedUser.organizationId;
 
-        if (input.organizationId) {
+        // Reject attempts to create employees in another organization.
+        if (
+            input.organizationId &&
+            input.organizationId !== organizationId
+        ) {
             requireOrganizationAccess(
                 authenticatedUser,
                 input.organizationId
@@ -293,20 +329,21 @@ export const createEmployee = (
         );
     }
 
-    // 4. Normalize and validate input.
+    // 4. Normalize input values.
     const firstName = input.firstName?.trim();
     const lastName = input.lastName?.trim();
     const email = input.email?.trim().toLowerCase();
     const department = input.department?.trim();
     const designation = input.designation?.trim();
 
+    // 5. Validate required fields.
     if (
         !firstName ||
         !lastName ||
         !email ||
         !department ||
         !designation ||
-        !input.joiningDate
+        !input.joiningDate?.trim()
     ) {
         throw new EmployeeServiceError(
             "Please provide all required employee fields.",
@@ -315,6 +352,7 @@ export const createEmployee = (
         );
     }
 
+    // 6. Validate email format.
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         throw new EmployeeServiceError(
             "Please provide a valid email address.",
@@ -323,9 +361,49 @@ export const createEmployee = (
         );
     }
 
-    // 5. Check for duplicate email addresses.
+    // 7. Validate employee access role.
+    if (
+        input.role !== "ORG_ADMIN" &&
+        input.role !== "VIEWER"
+    ) {
+        throw new EmployeeServiceError(
+            "Invalid employee role.",
+            400,
+            "INVALID_EMPLOYEE_ROLE"
+        );
+    }
+
+    // 8. Validate employee status.
+    if (
+        input.status !== "ACTIVE" &&
+        input.status !== "INACTIVE" &&
+        input.status !== "ON_LEAVE"
+    ) {
+        throw new EmployeeServiceError(
+            "Invalid employee status.",
+            400,
+            "INVALID_EMPLOYEE_STATUS"
+        );
+    }
+
+    // 9. Validate joining date.
+    const joiningDate = new Date(input.joiningDate);
+
+    if (
+        Number.isNaN(joiningDate.getTime()) ||
+        joiningDate.toISOString().slice(0, 10) !== input.joiningDate
+    ) {
+        throw new EmployeeServiceError(
+            "Please provide a valid joining date.",
+            400,
+            "INVALID_JOINING_DATE"
+        );
+    }
+
+    // 10. Check for duplicate email addresses.
     const duplicateEmail = database.employees.some(
-        (employee) => employee.email.toLowerCase() === email
+        (employee) =>
+            employee.email.toLowerCase() === email
     );
 
     if (duplicateEmail) {
@@ -336,7 +414,7 @@ export const createEmployee = (
         );
     }
 
-    // 6. Create the employee record.
+    // 11. Create the employee record.
     const now = new Date().toISOString();
 
     const employee: Employee = {
@@ -355,10 +433,10 @@ export const createEmployee = (
         version: 1,
     };
 
-    // 7. Save the employee.
+    // 12. Save the employee.
     database.employees.push(employee);
 
-    // 8. Update the organization's employee count.
+    // 13. Update organization employee count.
     organization.employeeCount += 1;
     organization.updatedAt = now;
 
@@ -371,11 +449,19 @@ export const updateEmployee = (
     employeeId: string,
     input: UpdateEmployeeInput
 ): Employee => {
-    // 1. Check authentication and permissions.
+    // 1. Verify authentication and permissions.
     const authenticatedUser = requireRole(user, [
         "SUPER_ADMIN",
         "ORG_ADMIN",
     ]);
+
+    if (!employeeId?.trim()) {
+        throw new EmployeeServiceError(
+            "Employee ID is required.",
+            400,
+            "EMPLOYEE_ID_REQUIRED"
+        );
+    }
 
     const database = getDatabase();
 
@@ -421,7 +507,37 @@ export const updateEmployee = (
         );
     }
 
-    // 6. Extract editable fields.
+    // 6. Allow only supported editable fields.
+    const allowedFields = [
+        "firstName",
+        "lastName",
+        "email",
+        "department",
+        "designation",
+        "role",
+        "status",
+        "joiningDate",
+    ] as const;
+
+    const inputFields = Object.keys(input).filter(
+        (key) => key !== "expectedVersion"
+    );
+
+    const hasInvalidField = inputFields.some(
+        (key) => !allowedFields.includes(
+            key as (typeof allowedFields)[number]
+        )
+    );
+
+    if (hasInvalidField) {
+        throw new EmployeeServiceError(
+            "One or more fields cannot be updated.",
+            400,
+            "INVALID_UPDATE_FIELD"
+        );
+    }
+
+    // 7. Extract editable fields.
     const {
         expectedVersion,
         ...updates
@@ -446,7 +562,7 @@ export const updateEmployee = (
         }),
     };
 
-    // 7. Prevent empty or invalid updates.
+    // 8. Prevent empty updates.
     if (Object.keys(normalizedUpdates).length === 0) {
         throw new EmployeeServiceError(
             "At least one field must be updated.",
@@ -455,6 +571,7 @@ export const updateEmployee = (
         );
     }
 
+    // 9. Validate text fields.
     const textFields = [
         normalizedUpdates.firstName,
         normalizedUpdates.lastName,
@@ -463,7 +580,11 @@ export const updateEmployee = (
         normalizedUpdates.designation,
     ];
 
-    if (textFields.some((value) => value !== undefined && !value)) {
+    if (
+        textFields.some(
+            (value) => value !== undefined && !value
+        )
+    ) {
         throw new EmployeeServiceError(
             "Employee fields cannot be empty.",
             400,
@@ -471,9 +592,12 @@ export const updateEmployee = (
         );
     }
 
+    // 10. Validate email.
     if (
         normalizedUpdates.email !== undefined &&
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedUpdates.email)
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+            normalizedUpdates.email
+        )
     ) {
         throw new EmployeeServiceError(
             "Please provide a valid email address.",
@@ -482,12 +606,62 @@ export const updateEmployee = (
         );
     }
 
-    // 8. Check email uniqueness, excluding this employee.
-    if (normalizedUpdates.email) {
+    // 11. Validate employee role.
+    if (
+        normalizedUpdates.role !== undefined &&
+        normalizedUpdates.role !== "ORG_ADMIN" &&
+        normalizedUpdates.role !== "VIEWER"
+    ) {
+        throw new EmployeeServiceError(
+            "Invalid employee role.",
+            400,
+            "INVALID_EMPLOYEE_ROLE"
+        );
+    }
+
+    // 12. Validate employee status.
+    if (
+        normalizedUpdates.status !== undefined &&
+        normalizedUpdates.status !== "ACTIVE" &&
+        normalizedUpdates.status !== "INACTIVE" &&
+        normalizedUpdates.status !== "ON_LEAVE"
+    ) {
+        throw new EmployeeServiceError(
+            "Invalid employee status.",
+            400,
+            "INVALID_EMPLOYEE_STATUS"
+        );
+    }
+
+    // 13. Validate joining date when provided.
+    if (normalizedUpdates.joiningDate !== undefined) {
+        const joiningDate = new Date(
+            normalizedUpdates.joiningDate
+        );
+
+        if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(
+                normalizedUpdates.joiningDate
+            ) ||
+            Number.isNaN(joiningDate.getTime()) ||
+            joiningDate.toISOString().slice(0, 10) !==
+            normalizedUpdates.joiningDate
+        ) {
+            throw new EmployeeServiceError(
+                "Please provide a valid joining date.",
+                400,
+                "INVALID_JOINING_DATE"
+            );
+        }
+    }
+
+    // 14. Check email uniqueness.
+    if (normalizedUpdates.email !== undefined) {
         const duplicateEmail = database.employees.some(
             (employee) =>
                 employee.id !== employeeId &&
-                employee.email.toLowerCase() === normalizedUpdates.email
+                employee.email.toLowerCase() ===
+                normalizedUpdates.email
         );
 
         if (duplicateEmail) {
@@ -499,7 +673,7 @@ export const updateEmployee = (
         }
     }
 
-    // 9. Apply the update and increment the version.
+    // 15. Apply the update and increment the version.
     const updatedEmployee: Employee = {
         ...existingEmployee,
         ...normalizedUpdates,
@@ -517,7 +691,7 @@ export const deleteEmployee = (
     user: AuthUser | null,
     employeeId: string
 ): Employee => {
-    // 1. Check authentication and permissions.
+    // 1. Verify authentication and permissions.
     const authenticatedUser = requireRole(user, [
         "SUPER_ADMIN",
         "ORG_ADMIN",
@@ -567,7 +741,7 @@ export const deleteEmployee = (
         );
     }
 
-    // 5. Remove the employee.
+    // 5. Delete the employee.
     database.employees.splice(employeeIndex, 1);
 
     // 6. Update organization employee count.
@@ -578,7 +752,108 @@ export const deleteEmployee = (
 
     organization.updatedAt = new Date().toISOString();
 
-    // 7. Return the deleted record.
+    // 7. Return the deleted employee.
     return employee;
 };
+;
+
+export const bulkDeleteEmployees = (
+    user: AuthUser | null,
+    employeeIds: string[]
+) => {
+    // 1. Verify authentication and permissions.
+    const authenticatedUser = requireRole(user, [
+        "SUPER_ADMIN",
+        "ORG_ADMIN",
+    ]);
+
+    // 2. Validate selected employee IDs.
+    if (!Array.isArray(employeeIds)) {
+        throw new EmployeeServiceError(
+            "Invalid employee selection.",
+            400,
+            "INVALID_EMPLOYEE_SELECTION"
+        );
+    }
+
+    const uniqueIds = [...new Set(employeeIds)];
+
+    if (
+        uniqueIds.length === 0 ||
+        uniqueIds.length > 100 ||
+        uniqueIds.some(
+            (id) => typeof id !== "string" || !id.trim()
+        )
+    ) {
+        throw new EmployeeServiceError(
+            "Select between 1 and 100 valid employees.",
+            400,
+            "INVALID_EMPLOYEE_SELECTION"
+        );
+    }
+
+    const database = getDatabase();
+
+    // 3. Find and validate every employee before deleting.
+    const employeesToDelete = uniqueIds.map((employeeId) => {
+        const employee = database.employees.find(
+            (item) => item.id === employeeId
+        );
+
+        if (!employee) {
+            throw new EmployeeServiceError(
+                "One or more selected employees could not be found.",
+                404,
+                "EMPLOYEE_NOT_FOUND"
+            );
+        }
+
+        // Verify access to each employee's organization.
+        requireOrganizationAccess(
+            authenticatedUser,
+            employee.organizationId
+        );
+
+        return employee;
+    });
+
+    // 4. Calculate deletion counts by organization.
+    const deletedByOrganization = employeesToDelete.reduce<
+        Record<string, number>
+    >((counts, employee) => {
+        counts[employee.organizationId] =
+            (counts[employee.organizationId] ?? 0) + 1;
+
+        return counts;
+    }, {});
+
+    // 5. Remove all validated employees.
+    const employeeIdSet = new Set(uniqueIds);
+
+    database.employees = database.employees.filter(
+        (employee) => !employeeIdSet.has(employee.id)
+    );
+
+    // 6. Update organization employee counts.
+    database.organizations.forEach((organization) => {
+        const deletedCount =
+            deletedByOrganization[organization.id] ?? 0;
+
+        if (deletedCount > 0) {
+            organization.employeeCount = Math.max(
+                0,
+                organization.employeeCount - deletedCount
+            );
+
+            organization.updatedAt = new Date().toISOString();
+        }
+    });
+
+    // 7. Return deletion summary.
+    return {
+        deletedCount: employeesToDelete.length,
+        deletedIds: uniqueIds,
+    };
+};
+
 

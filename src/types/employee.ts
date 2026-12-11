@@ -1,4 +1,4 @@
-import type { UserRole } from "./auth";
+export type EmployeeRole = "ORG_ADMIN" | "VIEWER";
 
 export type EmployeeStatus = "ACTIVE" | "INACTIVE" | "ON_LEAVE";
 
@@ -10,7 +10,7 @@ export interface Employee {
     email: string;
     department: string;
     designation: string;
-    role: UserRole;
+    role: EmployeeRole;
     status: EmployeeStatus;
     joiningDate: string;
     createdAt: string;
@@ -36,7 +36,7 @@ export interface EmployeeListParams {
     search?: string;
     organizationId?: string;
     department?: string;
-    role?: UserRole;
+    role?: EmployeeRole;
     status?: EmployeeStatus;
     sortBy?: EmployeeSortField;
     sortOrder?: "asc" | "desc";

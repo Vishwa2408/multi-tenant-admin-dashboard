@@ -1,7 +1,10 @@
 import "server-only";
 
-import type { Employee, EmployeeStatus } from "@/types/employee";
-import type { UserRole } from "@/types/auth";
+import type {
+    Employee,
+    EmployeeRole,
+    EmployeeStatus,
+} from "@/types/employee";
 
 const firstNames = [
     "Aarav", "Riya", "Olivia", "Ethan", "Sofia",
@@ -59,10 +62,7 @@ const statuses: EmployeeStatus[] = [
     "ON_LEAVE",
 ];
 
-const roles: UserRole[] = [
-    "ORG_ADMIN",
-    "VIEWER",
-];
+
 
 const randomItem = <T,>(items: T[]): T =>
     items[Math.floor(Math.random() * items.length)];
@@ -87,6 +87,9 @@ export const generateEmployees = (
         const firstName = randomItem(firstNames);
         const lastName = randomItem(lastNames);
 
+        const role: EmployeeRole =
+            i % 50 === 0 ? "ORG_ADMIN" : "VIEWER";
+
         const joiningDate = new Date(
             2020 + Math.floor(Math.random() * 7),
             Math.floor(Math.random() * 12),
@@ -103,7 +106,7 @@ export const generateEmployees = (
             email: createEmail(firstName, lastName, index),
             department: randomItem(departments),
             designation: randomItem(designations),
-            role: randomItem(roles),
+            role,
             status: randomItem(statuses),
             joiningDate,
             createdAt,

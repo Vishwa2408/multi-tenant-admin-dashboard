@@ -3,7 +3,7 @@ import axios, {
     type AxiosRequestConfig,
 } from "axios";
 
-import type { ApiFailure } from "@/types/api";
+import type { ApiFailure, ApiResponse } from "@/types/api";
 
 export class ApiError extends Error {
     status: number;
@@ -56,14 +56,27 @@ apiClient.interceptors.response.use(
 );
 
 // Reusable typed GET/POST/PUT/PATCH/DELETE requests.
+
+
 export const apiRequest = async <T>(
     url: string,
     config: AxiosRequestConfig = {}
 ): Promise<T> => {
-    const response = await apiClient.request<T>({
+    const response = await apiClient.request<ApiResponse<T>>({
         url,
         ...config,
     });
 
-    return response.data;
+    const payload = response.data;
+
+    if (payload.success === false) {
+        throw new ApiError(
+            payload.error.message,
+            response.status,
+            payload.error.code,
+            payload.error.details
+        );
+    }
+
+    return payload.data;
 };

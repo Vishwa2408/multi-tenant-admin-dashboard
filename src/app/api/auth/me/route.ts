@@ -6,7 +6,6 @@ import type { AuthSession } from "@/types/auth";
 import { getCurrentSession } from "@/lib/server/auth/session";
 import { clearSessionCookie } from "@/lib/server/auth/session";
 
-export const runtime = "nodejs";
 
 export const GET = async () => {
     try {

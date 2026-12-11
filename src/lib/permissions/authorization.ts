@@ -23,6 +23,40 @@ export const requireAuthentication = (
         );
     }
 
+    const validRoles: UserRole[] = [
+        "SUPER_ADMIN",
+        "ORG_ADMIN",
+        "VIEWER",
+    ];
+
+    if (!validRoles.includes(user.role)) {
+        throw new AuthorizationError(
+            "Invalid user role.",
+            403
+        );
+    }
+
+    if (
+        user.role === "SUPER_ADMIN" &&
+        user.organizationId !== null
+    ) {
+        throw new AuthorizationError(
+            "Invalid Super Admin organization assignment.",
+            403
+        );
+    }
+
+    if (
+        user.role !== "SUPER_ADMIN" &&
+        (!user.organizationId ||
+            !user.organizationId.trim())
+    ) {
+        throw new AuthorizationError(
+            "User is not assigned to an organization.",
+            403
+        );
+    }
+
     return user;
 };
 

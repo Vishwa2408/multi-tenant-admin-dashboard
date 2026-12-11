@@ -5,6 +5,7 @@ import "./globals.css";
 
 import { QueryProvider } from "@/providers/query-provider";
 import { AuthProvider } from "@/providers/auth-provider";
+import { Suspense } from "react";
 
 export const metadata: Metadata = {
   title: "MultiTenant Admin | Administration Dashboard",
@@ -23,7 +24,17 @@ const RootLayout = ({
     <html lang="en">
       <body>
         <QueryProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            <Suspense
+              fallback={
+                <div className="flex min-h-screen items-center justify-center">
+                  Loading...
+                </div>
+              }
+            >
+              {children}
+            </Suspense>
+          </AuthProvider>
         </QueryProvider>
       </body>
     </html>

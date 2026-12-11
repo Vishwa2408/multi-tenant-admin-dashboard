@@ -7,7 +7,6 @@ import { authenticateCredentials } from "@/lib/server/auth/credentials";
 import { createSession } from "@/lib/server/auth/session-store";
 import { setSessionCookie } from "@/lib/server/auth/session";
 
-export const runtime = "nodejs";
 
 export const POST = async (request: Request) => {
     try {
